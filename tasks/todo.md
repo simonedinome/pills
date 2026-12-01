@@ -16,10 +16,10 @@ Details, acceptance criteria and rationale: `tasks/plan.md`.
 - [x] Checkpoint A
 
 ## Phase 2: transcribe
-- [ ] T7 Audio + transcript model + normalize (M)
-- [ ] T8 Azure STT (S)
-- [ ] T9 ElevenLabs STT (S)
-- [ ] T10 Gemini STT with chunking (M)
+- [x] T7 Audio + transcript model + normalize (M)
+- [x] T8 Azure STT (S)
+- [x] T9 ElevenLabs STT (S)
+- [x] T10 Gemini STT with chunking (M)
 
 ## Phase 3: segment
 - [ ] T11 Write SPEC-segment (S, user approval required)

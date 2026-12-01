@@ -26,6 +26,12 @@ Each one needs an OK through plan approval, because several touch "ask first" it
 3. **Config fingerprints** use dotted keys (`providers.stt`, `blur.style`, …), so changing the TTS voice does not re-transcribe and changing `blur.style` does not re-run detection.
 4. **Test-only config section `fake:`** gives the fixture paths for the `fake` providers.
 5. **CLI exit codes:** 1 = failure, 2 = command not implemented yet, 3 = pipeline stopped at an unimplemented step.
+6. **Provider API shapes** were checked against the official SDK sources (`azure-ai-transcription` 1.0.0, `elevenlabs` 2.80.0, `google-genai` 3.6.1), because the docs sites are unreachable from the cloud container. Only `google-genai` is a runtime dependency; Azure and ElevenLabs go through `httpx`.
+7. **Azure STT:** api-version `2025-10-15`, a guard at 250 MB (the SDK documents < 2 h and < 250 MB). No request flag for word timestamps exists in that version. If a phrase comes back without `words`, word times are interpolated by token length and a warning is logged. The first live run must confirm that words are returned.
+8. **ElevenLabs STT:** keeps `scribe_v2` from SPEC-core. The ElevenLabs docs say Scribe v3 supersedes it, so switching only takes `elevenlabs.stt_model: scribe_v3`.
+9. **Gemini STT:** chunks of 10 min with 5 s overlap. Word timestamps are documented as experimental, limited to 30 min per file and possibly less accurate. A chunk whose last word ends more than 60 s before the chunk end logs a possible-truncation warning.
+10. **STT costs** in `state.json` are per-hour list-price *estimates* (constants in each provider), not billed amounts.
+11. **Sentences** are also split when longer than 30 s, at their largest pause, so that cuts and dub timing never depend on one huge unpunctuated sentence.
 
 ## Architecture decisions
 1. **Render** is one pass per pillola. PyAV decodes the source range, OpenCV fills the blur boxes (interpolated between track points), and raw frames are piped to `ffmpeg` (libx264, `crf`/`preset` from config), which muxes the audio track. Cuts re-encode, because stream-copy cuts land on keyframes and break sentence-boundary cuts.
