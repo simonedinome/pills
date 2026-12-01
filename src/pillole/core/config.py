@@ -125,6 +125,14 @@ def _default_languages() -> list[Language]:
     return ["it", "en"]
 
 
+class FakeSettings(_Section):
+    """Fixtures replayed by the `fake` providers (offline tests and demos)."""
+
+    transcript: Path | None = None
+    llm_responses: Path | None = None
+    tts_seconds_per_word: float = Field(0.4, gt=0)
+
+
 class _YamlSource(PydanticBaseSettingsSource):
     """Feeds the YAML mapping loaded by `Settings.load` into pydantic-settings."""
 
@@ -149,6 +157,7 @@ class Settings(BaseSettings):
     blur: BlurSettings = Field(default_factory=BlurSettings)
     dub: DubSettings = Field(default_factory=DubSettings)
     render: RenderSettings = Field(default_factory=RenderSettings)
+    fake: FakeSettings = Field(default_factory=FakeSettings)
 
     @classmethod
     def settings_customise_sources(
