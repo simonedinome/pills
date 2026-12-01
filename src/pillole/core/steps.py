@@ -126,6 +126,7 @@ class Runner:
         self._ctx = ctx
         self._path = ctx.workspace.state
         self.state = State.load_or_new(self._path, ctx.workspace.webinar_id)
+        self.executed: list[str] = []
 
     @property
     def names(self) -> list[str]:
@@ -183,7 +184,7 @@ class Runner:
             forced |= self.descendants(from_step)
         wanted = self._ancestors_of(until) if until else set(self.names)
 
-        executed: list[str] = []
+        executed = self.executed = []
         upstream: dict[str, str] = {}
         for step in self._steps:
             if step.name not in wanted:

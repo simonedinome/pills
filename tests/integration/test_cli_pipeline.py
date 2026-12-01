@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -12,18 +13,25 @@ runner = CliRunner()
 
 @pytest.fixture(autouse=True)
 def _cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run in a temp dir whose config.yaml selects the offline `fake` STT provider."""
     monkeypatch.chdir(tmp_path)
+    words = {"duration": 3, "words": [{"text": "Ciao.", "start": 0.1, "end": 0.5}]}
+    (tmp_path / "stt.json").write_text(json.dumps(words))
+    (tmp_path / "config.yaml").write_text(
+        "providers: {stt: fake}\nfake: {transcript: stt.json}\n", encoding="utf-8"
+    )
 
 
-def test_run_probes_then_stops_cleanly_at_transcribe(sample_video: Path) -> None:
+def test_run_transcribes_then_stops_cleanly_at_segment(sample_video: Path) -> None:
     result = runner.invoke(
         app, ["run", str(sample_video), "--webinar-id", "w1", "--presenter", "Anna Bianchi"]
     )
     assert result.exit_code == EXIT_STOPPED, result.output
-    assert "transcribe" in result.output and "Traceback" not in result.output
+    assert "segment" in result.output and "Traceback" not in result.output
+    assert "Step eseguiti: probe, transcribe" in result.output
     state = State.load(Path("work/w1/state.json"))
-    assert state.steps["probe"].status == "done"
-    assert state.steps["transcribe"].status == "pending"
+    assert state.steps["transcribe"].status == "done"
+    assert state.steps["segment"].status == "pending"
     assert state.presenter == "Anna Bianchi"
     assert Path("work/w1/source.json").exists()
 
@@ -38,7 +46,8 @@ def test_status_table(sample_video: Path) -> None:
     assert result.exit_code == 0, result.output
     lines = {line.split()[0]: line for line in result.output.splitlines()[1:]}
     assert "completato" in lines["probe"]
-    assert "da fare" in lines["transcribe"]
+    assert "completato" in lines["transcribe"]
+    assert "da fare" in lines["segment"]
     assert "TOTALE" in lines
 
 
@@ -58,8 +67,10 @@ def test_status_unknown_webinar() -> None:
 
 def test_step_command_reuses_stored_video(sample_video: Path) -> None:
     runner.invoke(app, ["run", str(sample_video), "--webinar-id", "w1"])
-    result = runner.invoke(app, ["transcribe", "w1"])
-    assert result.exit_code == EXIT_STOPPED
+    assert runner.invoke(app, ["transcribe", "w1"]).exit_code == 0  # already done
+    forced = runner.invoke(app, ["transcribe", "w1", "--force"])
+    assert "Step eseguiti: transcribe" in forced.output
+    assert runner.invoke(app, ["segment", "w1"]).exit_code == EXIT_STOPPED
 
 
 def test_step_command_without_prior_run() -> None:
@@ -71,7 +82,7 @@ def test_step_command_without_prior_run() -> None:
 def test_no_blur_and_langs_mark_steps_skipped(sample_video: Path) -> None:
     pipeline = Pipeline(Settings.load(overrides={"blur": {"enabled": False}, "languages": ["it"]}))
     outcome = pipeline.run(sample_video, "w2")
-    assert outcome.stopped_at == "transcribe"
+    assert outcome.stopped_at == "segment"
     statuses = {v.name: v.record.status for v in pipeline.status("w2")}
     assert statuses["probe"] == "done"
 

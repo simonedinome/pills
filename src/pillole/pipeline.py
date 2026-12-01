@@ -21,6 +21,7 @@ from pillole.core.steps import (
     StepStatusView,
 )
 from pillole.core.workspace import Workspace
+from pillole.transcribe import step as transcribe_step
 
 DEFAULT_WORK_ROOT = Path("work")
 
@@ -82,7 +83,7 @@ def build_steps() -> list[StepDef]:
     return [
         StepDef("probe", _run_probe, inputs=lambda c: [c.video] if c.video else []),
         StepDef(
-            "transcribe", _todo("transcribe").run, ("probe",), STT_KEYS,
+            "transcribe", transcribe_step.run, ("probe",), STT_KEYS,
             inputs=lambda c: [ws(c).source],
         ),
         StepDef(
@@ -151,7 +152,7 @@ class Pipeline:
         try:
             executed = runner.run(until=until, force=names, from_step=from_step)
         except StepNotImplemented as exc:
-            return RunOutcome(executed=[], stopped_at=exc.step)
+            return RunOutcome(executed=list(runner.executed), stopped_at=exc.step)
         return RunOutcome(executed=executed)
 
     def status(self, webinar_id: str) -> list[StepStatusView]:
