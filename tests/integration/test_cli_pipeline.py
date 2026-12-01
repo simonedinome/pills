@@ -1,0 +1,120 @@
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from pillole import Pipeline, Settings
+from pillole.cli import EXIT_NOT_IMPLEMENTED, EXIT_STOPPED, app
+from pillole.core.state import State
+
+runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def _cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+
+
+def test_run_probes_then_stops_cleanly_at_transcribe(sample_video: Path) -> None:
+    result = runner.invoke(
+        app, ["run", str(sample_video), "--webinar-id", "w1", "--presenter", "Anna Bianchi"]
+    )
+    assert result.exit_code == EXIT_STOPPED, result.output
+    assert "transcribe" in result.output and "Traceback" not in result.output
+    state = State.load(Path("work/w1/state.json"))
+    assert state.steps["probe"].status == "done"
+    assert state.steps["transcribe"].status == "pending"
+    assert state.presenter == "Anna Bianchi"
+    assert Path("work/w1/source.json").exists()
+
+    again = runner.invoke(app, ["run", str(sample_video), "--webinar-id", "w1"])
+    assert again.exit_code == EXIT_STOPPED
+    assert "Step eseguiti" not in again.output  # probe skipped on resume
+
+
+def test_status_table(sample_video: Path) -> None:
+    runner.invoke(app, ["run", str(sample_video), "--webinar-id", "w1"])
+    result = runner.invoke(app, ["status", "w1"])
+    assert result.exit_code == 0, result.output
+    lines = {line.split()[0]: line for line in result.output.splitlines()[1:]}
+    assert "completato" in lines["probe"]
+    assert "da fare" in lines["transcribe"]
+    assert "TOTALE" in lines
+
+
+def test_status_flags_stale_steps_after_source_change(sample_video: Path, tmp_path: Path) -> None:
+    video = tmp_path / "copy.mp4"
+    video.write_bytes(sample_video.read_bytes())
+    runner.invoke(app, ["run", str(video), "--webinar-id", "w1"])
+    video.write_bytes(video.read_bytes() + b"\0")
+    assert "da rifare" in runner.invoke(app, ["status", "w1"]).output
+
+
+def test_status_unknown_webinar() -> None:
+    result = runner.invoke(app, ["status", "nope"])
+    assert result.exit_code == 1
+    assert "Nessun workspace" in result.output
+
+
+def test_step_command_reuses_stored_video(sample_video: Path) -> None:
+    runner.invoke(app, ["run", str(sample_video), "--webinar-id", "w1"])
+    result = runner.invoke(app, ["transcribe", "w1"])
+    assert result.exit_code == EXIT_STOPPED
+
+
+def test_step_command_without_prior_run() -> None:
+    result = runner.invoke(app, ["segment", "w9"])
+    assert result.exit_code == 1
+    assert "pillole run" in result.output
+
+
+def test_no_blur_and_langs_mark_steps_skipped(sample_video: Path) -> None:
+    pipeline = Pipeline(Settings.load(overrides={"blur": {"enabled": False}, "languages": ["it"]}))
+    outcome = pipeline.run(sample_video, "w2")
+    assert outcome.stopped_at == "transcribe"
+    statuses = {v.name: v.record.status for v in pipeline.status("w2")}
+    assert statuses["probe"] == "done"
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["run", "missing.mp4", "--webinar-id", "w1"],
+        ["run", "x.mp4", "--webinar-id", "../evil"],
+        ["run", "x.mp4", "--webinar-id", "w1", "--from-step", "bogus"],
+        ["blur", "add", "w1", "--box", "1,2,3", "--from", "0", "--to", "1"],
+        ["blur", "add", "w1", "--text", "Mario", "--from", "1:99"],
+        ["blur", "add", "w1"],
+    ],
+)
+def test_bad_input_fails_without_traceback(args: list[str]) -> None:
+    Path("x.mp4").write_bytes(b"x")
+    result = runner.invoke(app, args)
+    assert result.exit_code != 0
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+
+
+def test_invalid_config_is_reported(tmp_path: Path) -> None:
+    cfg = tmp_path / "bad.yaml"
+    cfg.write_text("gemini: {api_key: leaked}\n")
+    result = runner.invoke(app, ["status", "w1", "--config", str(cfg)])
+    assert result.exit_code == 1
+    assert "segrete" in result.output
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["render", "w1"],
+        ["blur", "report", "w1"],
+        ["blur", "list", "w1"],
+        ["blur", "remove", "w1", "B0001"],
+        ["blur", "restore", "w1", "B0001"],
+        ["blur", "check", "w1"],
+        ["blur", "add", "w1", "--text", "Mario Rossi", "--from", "14:02", "--to", "842.5"],
+    ],
+)
+def test_unimplemented_commands(args: list[str]) -> None:
+    result = runner.invoke(app, args)
+    assert result.exit_code == EXIT_NOT_IMPLEMENTED
+    assert "non ancora implementato" in result.output

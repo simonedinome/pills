@@ -29,6 +29,8 @@ class StepRecord(BaseModel):
 
 class State(Artifact):
     webinar_id: str
+    video: str | None = None
+    presenter: str | None = None
     steps: dict[str, StepRecord] = Field(default_factory=dict)
 
     @classmethod

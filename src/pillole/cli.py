@@ -1,10 +1,250 @@
-"""Command-line interface. Messages are in Italian; logic lives in Pipeline."""
+"""Command-line interface. Messages are in Italian; all logic lives in Pipeline."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Annotated, Any, NoReturn
 
 import typer
 
+from pillole.core.config import ConfigError, Settings
+from pillole.core.steps import DagError, StepFailed
+from pillole.core.timeparse import TimeFormatError, format_duration, parse_time
+from pillole.core.workspace import WorkspaceError
+from pillole.pipeline import STEP_NAMES, Pipeline, PipelineError, RunOutcome
+
+EXIT_FAILED = 1
+EXIT_NOT_IMPLEMENTED = 2
+EXIT_STOPPED = 3
+
+STATUS_LABELS = {
+    "pending": "da fare",
+    "running": "interrotto",
+    "done": "completato",
+    "failed": "fallito",
+    "skipped": "saltato",
+}
+
 app = typer.Typer(help="Trasforma un webinar registrato in pillole IT/EN.", no_args_is_help=True)
+blur_app = typer.Typer(help="Rilevamento e revisione dei dati personali a schermo.")
+app.add_typer(blur_app, name="blur")
+
+ConfigOpt = Annotated[
+    Path | None, typer.Option("--config", help="File YAML di configurazione (default config.yaml).")
+]
+IdArg = Annotated[str, typer.Argument(help="Identificativo del webinar.")]
+ForceOpt = Annotated[bool, typer.Option("--force", help="Rifà lo step anche se già completato.")]
+
+
+def _time(value: str | None) -> float | None:
+    if value is None:
+        return None
+    try:
+        return parse_time(value)
+    except TimeFormatError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+
+def _box(value: str | None) -> str | None:
+    if value is None:
+        return None
+    parts = value.split(",")
+    if len(parts) != 4 or not all(p.strip().isdigit() for p in parts):
+        raise typer.BadParameter("usa --box x1,y1,x2,y2 (pixel interi)")
+    x1, y1, x2, y2 = (int(p) for p in parts)
+    if x2 <= x1 or y2 <= y1:
+        raise typer.BadParameter("il riquadro deve avere x2 > x1 e y2 > y1")
+    return value
+
+
+TIME_HELP = "Tempo: secondi, mm:ss, hh:mm:ss"
+TimeOpt = Annotated[str | None, typer.Option(callback=_time, help=TIME_HELP)]
+
+
+def _fail(message: str, code: int = EXIT_FAILED) -> NoReturn:
+    typer.secho(message, fg=typer.colors.RED, err=True)
+    raise typer.Exit(code)
+
+
+def _pipeline(config: Path | None, overrides: dict[str, Any] | None = None) -> Pipeline:
+    try:
+        return Pipeline(Settings.load(config, overrides))
+    except ConfigError as exc:
+        _fail(str(exc))
+
+
+def _not_implemented(command: str) -> NoReturn:
+    _fail(f"Comando '{command}' non ancora implementato.", EXIT_NOT_IMPLEMENTED)
+
+
+def _report(outcome: RunOutcome) -> None:
+    if outcome.executed:
+        typer.echo(f"Step eseguiti: {', '.join(outcome.executed)}")
+    if outcome.stopped_at:
+        _fail(
+            f"Pipeline interrotta: lo step '{outcome.stopped_at}' non è ancora implementato. "
+            "Gli step precedenti sono salvati.",
+            EXIT_STOPPED,
+        )
+    if not outcome.executed:
+        typer.echo("Niente da fare: tutti gli step sono già completati.")
+
+
+def _run_step(
+    webinar_id: str, step: str, force: bool, config: Path | None, video: Path | None = None
+) -> None:
+    pipeline = _pipeline(config)
+    try:
+        outcome = pipeline.run(video, webinar_id, until=step, force=[step] if force else ())
+    except (PipelineError, WorkspaceError, StepFailed, DagError) as exc:
+        _fail(str(exc))
+    _report(outcome)
 
 
 @app.callback()
-def main() -> None:
+def main(
+    verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Log dettagliati.")] = False,
+) -> None:
     """Pillole: webinar → pillole video."""
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.INFO, format="%(levelname)s %(message)s"
+    )
+
+
+@app.command()
+def run(
+    video: Annotated[Path, typer.Argument(help="Video del webinar (mp4).")],
+    webinar_id: Annotated[str, typer.Option("--webinar-id", help="Identificativo del webinar.")],
+    presenter: Annotated[
+        str | None, typer.Option(help="Nome del relatore (resta visibile).")
+    ] = None,
+    no_blur: Annotated[bool, typer.Option("--no-blur", help="Salta il blur.")] = False,
+    langs: Annotated[str | None, typer.Option(help="Lingue, es. it,en")] = None,
+    from_step: Annotated[
+        str | None, typer.Option("--from-step", help=f"Rifà da: {', '.join(STEP_NAMES)}")
+    ] = None,
+    force: Annotated[bool, typer.Option("--force", help="Rifà tutti gli step.")] = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Esegue (o riprende) l'intera pipeline."""
+    overrides: dict[str, Any] = {}
+    if no_blur:
+        overrides["blur"] = {"enabled": False}
+    if langs:
+        overrides["languages"] = [x.strip() for x in langs.split(",") if x.strip()]
+    if from_step is not None and from_step not in STEP_NAMES:
+        raise typer.BadParameter(f"step sconosciuto: {from_step}", param_hint="--from-step")
+    pipeline = _pipeline(config, overrides)
+    try:
+        outcome = pipeline.run(video, webinar_id, presenter, force=force, from_step=from_step)
+    except (PipelineError, WorkspaceError, StepFailed, DagError) as exc:
+        _fail(str(exc))
+    _report(outcome)
+
+
+@app.command()
+def status(webinar_id: IdArg, config: ConfigOpt = None) -> None:
+    """Mostra stato, durata e costo stimato di ogni step."""
+    pipeline = _pipeline(config)
+    try:
+        views = pipeline.status(webinar_id)
+    except (PipelineError, WorkspaceError) as exc:
+        _fail(str(exc))
+    typer.echo(f"{'STEP':<12} {'STATO':<22} {'DURATA':>8} {'COSTO':>9}")
+    total = 0.0
+    for v in views:
+        label = STATUS_LABELS[v.record.status] + (" (da rifare)" if v.stale else "")
+        total += v.record.cost_usd
+        typer.echo(
+            f"{v.name:<12} {label:<22} {format_duration(v.record.duration_seconds):>8} "
+            f"{'$' + format(v.record.cost_usd, '.2f'):>9}"
+        )
+        if v.record.status == "failed" and v.record.error:
+            typer.echo(f"{'':<12} ↳ {v.record.error}")
+    typer.echo(f"{'TOTALE':<12} {'':<22} {'':>8} {'$' + format(total, '.2f'):>9}")
+
+
+@app.command()
+def transcribe(webinar_id: IdArg, force: ForceOpt = False, config: ConfigOpt = None) -> None:
+    """Estrae l'audio e trascrive in italiano."""
+    _run_step(webinar_id, "transcribe", force, config)
+
+
+@app.command()
+def segment(webinar_id: IdArg, force: ForceOpt = False, config: ConfigOpt = None) -> None:
+    """Divide la trascrizione in pillole per argomento."""
+    _run_step(webinar_id, "segment", force, config)
+
+
+@app.command()
+def dub(webinar_id: IdArg, force: ForceOpt = False, config: ConfigOpt = None) -> None:
+    """Traduce e doppia in inglese."""
+    _run_step(webinar_id, "dub", force, config)
+
+
+@app.command()
+def render(
+    webinar_id: IdArg,
+    pillola: Annotated[int | None, typer.Option(help="Solo questa pillola.")] = None,
+    lang: Annotated[str | None, typer.Option(help="Solo questa lingua: it|en.")] = None,
+    config: ConfigOpt = None,
+) -> None:
+    """Esporta le pillole MP4 e i metadati."""
+    _not_implemented("render")
+
+
+@blur_app.command("detect")
+def blur_detect(webinar_id: IdArg, force: ForceOpt = False, config: ConfigOpt = None) -> None:
+    """Rileva i dati personali a schermo."""
+    _run_step(webinar_id, "blur_detect", force, config)
+
+
+@blur_app.command("report")
+def blur_report(webinar_id: IdArg) -> None:
+    """Genera il report HTML degli elementi oscurati."""
+    _not_implemented("blur report")
+
+
+@blur_app.command("list")
+def blur_list(webinar_id: IdArg, pillola: Annotated[int | None, typer.Option()] = None) -> None:
+    """Elenca gli elementi oscurati."""
+    _not_implemented("blur list")
+
+
+@blur_app.command("add")
+def blur_add(
+    webinar_id: IdArg,
+    text: Annotated[str | None, typer.Option(help="Testo da oscurare (match fuzzy).")] = None,
+    box: Annotated[str | None, typer.Option(callback=_box, help="Riquadro x1,y1,x2,y2.")] = None,
+    from_: Annotated[str | None, typer.Option("--from", callback=_time, help="Da (tempo).")] = None,
+    to: TimeOpt = None,
+) -> None:
+    """Aggiunge un elemento da oscurare, per testo o per riquadro."""
+    if (text is None) == (box is None):
+        raise typer.BadParameter("indica esattamente uno tra --text e --box")
+    if box is not None and (from_ is None or to is None):
+        raise typer.BadParameter("--box richiede --from e --to")
+    _not_implemented("blur add")
+
+
+@blur_app.command("remove")
+def blur_remove(
+    webinar_id: IdArg, blur_ids: Annotated[list[str], typer.Argument(help="ID, es. B0042.")]
+) -> None:
+    """Disattiva elementi (senza cancellarli)."""
+    _not_implemented("blur remove")
+
+
+@blur_app.command("restore")
+def blur_restore(
+    webinar_id: IdArg, blur_ids: Annotated[list[str], typer.Argument(help="ID, es. B0042.")]
+) -> None:
+    """Riattiva elementi disattivati."""
+    _not_implemented("blur restore")
+
+
+@blur_app.command("check")
+def blur_check(webinar_id: IdArg) -> None:
+    """Leak check sulle pillole renderizzate."""
+    _not_implemented("blur check")

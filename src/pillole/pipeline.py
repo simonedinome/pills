@@ -1,0 +1,164 @@
+"""Pipeline: wires the step graph to settings and a webinar workspace.
+
+Step graph: probe → transcribe → segment → dub → render → blur_check, probe → blur_detect → render.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+
+from pillole.core.config import Settings
+from pillole.core.probe import probe
+from pillole.core.state import State
+from pillole.core.steps import (
+    Runner,
+    StepContext,
+    StepDef,
+    StepNotImplemented,
+    StepResult,
+    StepStatusView,
+)
+from pillole.core.workspace import Workspace
+
+DEFAULT_WORK_ROOT = Path("work")
+
+STT_KEYS = ("providers.stt", "azure.stt_locale", "elevenlabs.stt_model", "gemini.stt_model")
+LLM_KEYS = ("providers.llm", "gemini.llm_model")
+TTS_KEYS = (
+    "providers.tts",
+    "azure.tts_voice",
+    "elevenlabs.tts_model",
+    "elevenlabs.tts_voice_id",
+    "gemini.tts_model",
+    "gemini.tts_voice",
+)
+BLUR_DETECT_KEYS = (
+    "blur.categories",
+    "blur.keep_visible",
+    "blur.sample_fps",
+    "blur.motion_fps",
+    "blur.pad_seconds",
+    "blur.pad_pixels",
+)
+
+
+class PipelineError(Exception):
+    """User-facing pipeline error (Italian message)."""
+
+
+@dataclass(frozen=True)
+class RunOutcome:
+    executed: list[str]
+    stopped_at: str | None = None
+
+
+def _todo(name: str) -> StepDef:
+    def run(_: StepContext) -> StepResult:
+        raise StepNotImplemented(name)
+
+    return StepDef(name, run)
+
+
+def _run_probe(ctx: StepContext) -> StepResult:
+    assert ctx.video is not None
+    probe(ctx.video).save(ctx.workspace.source)
+    return StepResult()
+
+
+def build_steps() -> list[StepDef]:
+    """The full step graph. Unimplemented steps raise StepNotImplemented when reached."""
+
+    def blur_on(ctx: StepContext) -> bool:
+        return ctx.settings.blur.enabled
+
+    def english(ctx: StepContext) -> bool:
+        return "en" in ctx.settings.languages
+
+    def ws(ctx: StepContext) -> Workspace:
+        return ctx.workspace
+
+    return [
+        StepDef("probe", _run_probe, inputs=lambda c: [c.video] if c.video else []),
+        StepDef(
+            "transcribe", _todo("transcribe").run, ("probe",), STT_KEYS,
+            inputs=lambda c: [ws(c).source],
+        ),
+        StepDef(
+            "segment", _todo("segment").run, ("transcribe",), ("segment", *LLM_KEYS),
+            inputs=lambda c: [ws(c).transcript],
+        ),
+        StepDef(
+            "blur_detect", _todo("blur_detect").run, ("probe",), (*BLUR_DETECT_KEYS, *LLM_KEYS),
+            inputs=lambda c: [ws(c).source], enabled=blur_on,
+            params=lambda c: {"presenter": c.presenter},
+        ),
+        StepDef(
+            "dub", _todo("dub").run, ("segment",), ("dub", *TTS_KEYS, *LLM_KEYS),
+            inputs=lambda c: [ws(c).transcript, ws(c).segments], enabled=english,
+        ),
+        StepDef(
+            "render", _todo("render").run, ("segment", "blur_detect", "dub"),
+            ("render", "languages", "blur.enabled", "blur.style"),
+            inputs=lambda c: [ws(c).segments, ws(c).blur_manifest, ws(c).dub_timeline],
+        ),
+        StepDef(
+            "blur_check", _todo("blur_check").run, ("render",),
+            ("blur.categories", "blur.keep_visible", "blur.motion_fps"), enabled=blur_on,
+        ),
+    ]  # fmt: skip
+
+
+STEP_NAMES = [s.name for s in build_steps()]
+
+
+class Pipeline:
+    def __init__(self, settings: Settings, work_root: Path = DEFAULT_WORK_ROOT) -> None:
+        self.settings = settings
+        self.work_root = work_root
+
+    def workspace(self, webinar_id: str) -> Workspace:
+        return Workspace(self.work_root, webinar_id)
+
+    def run(
+        self,
+        video: Path | None,
+        webinar_id: str,
+        presenter: str | None = None,
+        *,
+        until: str | None = None,
+        force: bool | Iterable[str] = False,
+        from_step: str | None = None,
+    ) -> RunOutcome:
+        """Run (or resume) the pipeline. `video` and `presenter` default to the last run's."""
+        ws = self.workspace(webinar_id)
+        state = State.load_or_new(ws.state, webinar_id)
+        video = video or (Path(state.video) if state.video else None)
+        if video is None:
+            raise PipelineError(
+                f"Nessun video per '{webinar_id}': esegui prima `pillole run <video> "
+                f"--webinar-id {webinar_id}`."
+            )
+        if not video.is_file():
+            raise PipelineError(f"Video non trovato: {video}")
+        presenter = presenter if presenter is not None else state.presenter
+
+        ctx = StepContext(ws, self.settings, video=video.resolve(), presenter=presenter)
+        runner = Runner(build_steps(), ctx)
+        runner.state.video, runner.state.presenter = str(video.resolve()), presenter
+        names = set(runner.names) if force is True else set(force or ())
+        try:
+            executed = runner.run(until=until, force=names, from_step=from_step)
+        except StepNotImplemented as exc:
+            return RunOutcome(executed=[], stopped_at=exc.step)
+        return RunOutcome(executed=executed)
+
+    def status(self, webinar_id: str) -> list[StepStatusView]:
+        ws = self.workspace(webinar_id)
+        if not ws.state.exists():
+            raise PipelineError(f"Nessun workspace per '{webinar_id}' in {self.work_root}/")
+        state = State.load(ws.state)
+        video = Path(state.video) if state.video else None
+        ctx = StepContext(ws, self.settings, video=video, presenter=state.presenter)
+        return Runner(build_steps(), ctx).statuses()

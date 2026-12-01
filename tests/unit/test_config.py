@@ -107,3 +107,10 @@ def test_secrets_from_env_and_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert "from-env" not in repr(secrets)
     with pytest.raises(ConfigError, match="PILLOLE_ELEVENLABS_API_KEY"):
         secrets.require("elevenlabs_api_key")
+
+
+def test_section_hash_accepts_dotted_keys() -> None:
+    a = Settings.load()
+    b = Settings.load(overrides={"providers": {"tts": "fake"}})
+    assert a.section_hash("providers.stt") == b.section_hash("providers.stt")
+    assert a.section_hash("providers.tts") != b.section_hash("providers.tts")

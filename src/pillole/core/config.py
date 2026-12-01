@@ -186,8 +186,10 @@ class Settings(BaseSettings):
             _yaml_data.reset(token)
 
     def section_hash(self, section: str) -> str:
-        """Stable hash of one top-level section, used to detect stale steps."""
-        value = getattr(self, section)
+        """Stable hash of a config section or dotted key (e.g. `blur`, `providers.stt`)."""
+        value: Any = self
+        for part in section.split("."):
+            value = getattr(value, part)
         payload = value.model_dump_json() if isinstance(value, BaseModel) else repr(value)
         return hashlib.sha256(payload.encode()).hexdigest()
 

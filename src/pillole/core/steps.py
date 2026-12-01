@@ -63,6 +63,10 @@ def _no_inputs(_: StepContext) -> list[Path]:
     return []
 
 
+def _no_params(_: StepContext) -> dict[str, Any]:
+    return {}
+
+
 @dataclass(frozen=True)
 class StepDef:
     name: str
@@ -71,6 +75,7 @@ class StepDef:
     config_sections: tuple[str, ...] = ()
     inputs: Callable[[StepContext], list[Path]] = _no_inputs
     enabled: Callable[[StepContext], bool] = _always
+    params: Callable[[StepContext], dict[str, Any]] = _no_params
 
 
 @dataclass(frozen=True)
@@ -142,6 +147,7 @@ class Runner:
             "step": step.name,
             "config": {s: self._ctx.settings.section_hash(s) for s in step.config_sections},
             "inputs": {str(p): file_digest(p) for p in step.inputs(self._ctx)},
+            "params": step.params(self._ctx),
             "upstream": {d: upstream.get(d, "none") for d in step.deps},
         }
         return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
