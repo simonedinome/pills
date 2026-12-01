@@ -1,0 +1,21 @@
+# secrets
+.env
+# workspace artifacts and media (never committed)
+work/
+output/
+input/
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.flac
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
