@@ -20,6 +20,13 @@ Each one needs an OK through plan approval, because several touch "ask first" it
 7. **UI-label glossary (dub):** the LLM can't reliably tell which words are on-screen labels. The plan adds the config key `dub.glossary` (a YAML list of IT labels) and passes it to the translation prompt.
 8. **Offline end-to-end:** each registry (STT/TTS/LLM) gets a `fake` provider that replays fixtures. The synthetic video ships with a scripted transcript, so `pillole run` works in tests without API calls.
 
+## Decisions taken during implementation
+1. **Retry count** follows SPEC-transcribe literally ("retried up to 3 times"): 1 call + 3 retries (1 s, 2 s, 4 s), only on `TransientError`. Auth and other permanent errors fail at once.
+2. **`state.json`** adds the status `skipped` (for disabled steps, e.g. `--no-blur`) and stores `video` and `presenter`, so `pillole transcribe <ID>` and similar commands reuse them.
+3. **Config fingerprints** use dotted keys (`providers.stt`, `blur.style`, …), so changing the TTS voice does not re-transcribe and changing `blur.style` does not re-run detection.
+4. **Test-only config section `fake:`** gives the fixture paths for the `fake` providers.
+5. **CLI exit codes:** 1 = failure, 2 = command not implemented yet, 3 = pipeline stopped at an unimplemented step.
+
 ## Architecture decisions
 1. **Render** is one pass per pillola. PyAV decodes the source range, OpenCV fills the blur boxes (interpolated between track points), and raw frames are piped to `ffmpeg` (libx264, `crf`/`preset` from config), which muxes the audio track. Cuts re-encode, because stream-copy cuts land on keyframes and break sentence-boundary cuts.
 2. **EN audio** is assembled in numpy at output-timeline positions. Each clip is stretched with ffmpeg `atempo`, never beyond `1 + max_stretch`.
@@ -97,7 +104,7 @@ After Checkpoint A: T8–T10 can run in parallel. T14 (fixture) can run in paral
 | Freeze frames in the EN version drift subtitles/metadata timings | Low | A single time map from render, unit-tested |
 
 ## Open questions (need answers before the listed task)
-1. **Before T18:** is sending OCR text containing guest PII to Gemini allowed under your data-processing agreement? If not, a local classifier is needed (new dependency).
+1. ~~Before T18: PII text to Gemini~~ **Resolved:** allowed under the user's data-processing agreement; Gemini stays the default classifier.
 2. **Before T18:** what are the booking and rewards number formats (examples or regex)?
 3. **Before T18:** do phone and card stay on by default?
 4. **V1 scope:** should faces in participant thumbnails be blurred? The default is no (text only).

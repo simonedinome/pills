@@ -4,16 +4,16 @@ Details, acceptance criteria and rationale: `tasks/plan.md`.
 
 
 ## Phase 0: Bootstrap
-- [ ] T1 Project skeleton (S)
+- [x] T1 Project skeleton (S)
 
 ## Phase 1: core
-- [ ] T2 Settings (M)
-- [ ] T3 Workspace + artifacts (M)
-- [ ] T4 State + step DAG (M)
-- [ ] T5 Provider registry + fakes + retry (M)
-- [ ] T6 CLI + Pipeline + status (M)
+- [x] T2 Settings (M)
+- [x] T3 Workspace + artifacts (M)
+- [x] T4 State + step DAG (M)
+- [x] T5 Provider registry + fakes + retry (M)
+- [x] T6 CLI + Pipeline + status (M)
 
-- [ ] Checkpoint A
+- [x] Checkpoint A
 
 ## Phase 2: transcribe
 - [ ] T7 Audio + transcript model + normalize (M)
