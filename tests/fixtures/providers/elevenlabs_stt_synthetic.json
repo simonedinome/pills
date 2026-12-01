@@ -1,0 +1,21 @@
+{
+  "language_code": "ita",
+  "language_probability": 0.99,
+  "text": "Buongiorno a tutti. (risate) Oggi vediamo le tariffe.",
+  "audio_duration_secs": 6.2,
+  "words": [
+    {"text": "Buongiorno", "start": 1.2, "end": 1.74, "type": "word", "logprob": -0.1},
+    {"text": " ", "start": 1.74, "end": 1.8, "type": "spacing", "logprob": 0.0},
+    {"text": "a", "start": 1.8, "end": 1.9, "type": "word", "logprob": -0.2},
+    {"text": " ", "start": 1.9, "end": 1.95, "type": "spacing", "logprob": 0.0},
+    {"text": "tutti.", "start": 1.95, "end": 2.31, "type": "word", "logprob": -0.1},
+    {"text": "(risate)", "start": 2.4, "end": 3.2, "type": "audio_event", "logprob": 0.0},
+    {"text": "Oggi", "start": 3.5, "end": 3.8, "type": "word", "logprob": -0.1},
+    {"text": " ", "start": 3.8, "end": 3.85, "type": "spacing", "logprob": 0.0},
+    {"text": "vediamo", "start": 3.85, "end": 4.2, "type": "word", "logprob": -0.1},
+    {"text": " ", "start": 4.2, "end": 4.25, "type": "spacing", "logprob": 0.0},
+    {"text": "le", "start": 4.25, "end": 4.35, "type": "word", "logprob": -0.1},
+    {"text": " ", "start": 4.35, "end": 4.4, "type": "spacing", "logprob": 0.0},
+    {"text": "tariffe.", "start": 4.4, "end": 5.1, "type": "word", "logprob": -0.1}
+  ]
+}

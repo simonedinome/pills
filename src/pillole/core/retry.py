@@ -24,7 +24,7 @@ def retry[T](
     retries: int = MAX_RETRIES,
     base_delay: float = 1.0,
     retry_on: tuple[type[BaseException], ...] = (TransientError,),
-    sleep: Callable[[float], None] = time.sleep,
+    sleep: Callable[[float], None] | None = None,
 ) -> T:
     """Call `fn`, retrying up to `retries` times on `retry_on` errors with 1x, 2x, 4x… delays.
 
@@ -41,5 +41,9 @@ def retry[T](
             delay = base_delay * 2**attempt
             log.warning("%s: tentativo %d fallito (%s), riprovo tra %.1fs",
                         step, attempt + 1, type(exc).__name__, delay)  # fmt: skip
-            sleep(delay)
+            (sleep or time.sleep)(delay)
     raise AssertionError("unreachable")
+
+
+class ProviderError(Exception):
+    """A permanent provider error (bad key, bad request): not retried."""

@@ -1,0 +1,25 @@
+{
+  "durationMilliseconds": 6200,
+  "combinedPhrases": [{"text": "Buongiorno a tutti. Oggi vediamo le tariffe."}],
+  "phrases": [
+    {
+      "offsetMilliseconds": 1200, "durationMilliseconds": 1110,
+      "text": "Buongiorno a tutti.", "locale": "it-IT", "confidence": 0.93,
+      "words": [
+        {"text": "Buongiorno", "offsetMilliseconds": 1200, "durationMilliseconds": 540},
+        {"text": "a", "offsetMilliseconds": 1800, "durationMilliseconds": 100},
+        {"text": "tutti.", "offsetMilliseconds": 1950, "durationMilliseconds": 360}
+      ]
+    },
+    {
+      "offsetMilliseconds": 3500, "durationMilliseconds": 1600,
+      "text": "Oggi vediamo le tariffe.", "locale": "it-IT", "confidence": 0.9,
+      "words": [
+        {"text": "Oggi", "offsetMilliseconds": 3500, "durationMilliseconds": 300},
+        {"text": "vediamo", "offsetMilliseconds": 3850, "durationMilliseconds": 350},
+        {"text": "le", "offsetMilliseconds": 4250, "durationMilliseconds": 100},
+        {"text": "tariffe.", "offsetMilliseconds": 4400, "durationMilliseconds": 700}
+      ]
+    }
+  ]
+}

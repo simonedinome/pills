@@ -1,5 +1,5 @@
 """Built-in providers; importing this package registers them."""
 
-from pillole.providers import fake
+from pillole.providers import azure, elevenlabs, fake
 
-__all__ = ["fake"]
+__all__ = ["azure", "elevenlabs", "fake"]
