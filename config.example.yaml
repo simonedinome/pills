@@ -18,4 +18,4 @@ blur:
   pad_seconds: 0.5
   pad_pixels: 6
 dub:        { max_stretch: 0.15, keep_ui_labels_original: true, glossary: [] }
-render:     { crf: 23, preset: veryfast, audio_bitrate: 128k }
+render:     { pad_before: 0.2, pad_after: 0.4, crf: 23, preset: veryfast, audio_bitrate: 128k }

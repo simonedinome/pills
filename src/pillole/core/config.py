@@ -121,6 +121,8 @@ class DubSettings(_Section):
 
 
 class RenderSettings(_Section):
+    pad_before: float = Field(0.2, ge=0)
+    pad_after: float = Field(0.4, ge=0)
     crf: int = Field(23, ge=0, le=51)
     preset: str = "veryfast"
     audio_bitrate: str = "128k"
