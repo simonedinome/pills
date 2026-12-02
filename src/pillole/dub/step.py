@@ -31,6 +31,9 @@ def run(ctx: StepContext) -> StepResult:
     transcript = Transcript.load(ws.transcript)
     segments = Segments.load(ws.segments)
     cuts = plan_cuts(segments, transcript, source.duration, settings.render)
+    if not cuts:
+        Timeline().save(ws.dub_timeline)
+        return StepResult()
     llm, tts = registry.llm(settings), registry.synthesizer(settings)
     ocr = _ocr_lines(ctx)
     timeline, cost = Timeline(), 0.0

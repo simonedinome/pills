@@ -5,7 +5,7 @@ import pytest
 from typer.testing import CliRunner
 
 from pillole import Pipeline, Settings
-from pillole.cli import EXIT_STOPPED, app
+from pillole.cli import app
 from pillole.core.state import State
 
 runner = CliRunner()
@@ -31,23 +31,24 @@ def _cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_run_detects_blur_then_stops_cleanly_at_dub(sample_video: Path) -> None:
+def test_run_completes_every_step(sample_video: Path) -> None:
     result = runner.invoke(
         app, ["run", str(sample_video), "--webinar-id", "w1", "--presenter", "Anna Bianchi"]
     )
-    assert result.exit_code == EXIT_STOPPED, result.output
-    assert "'dub'" in result.output and "Traceback" not in result.output
-    assert "Step eseguiti: probe, transcribe, segment, blur_detect" in result.output
+    assert result.exit_code == 0, result.output
+    assert "Traceback" not in result.output
+    assert ("Step eseguiti: probe, transcribe, segment, blur_detect, dub, render, blur_check"
+            in result.output)  # fmt: skip
     state = State.load(Path("work/w1/state.json"))
-    assert state.steps["blur_detect"].status == "done"
-    assert state.steps["dub"].status == "pending"
+    assert all(r.status == "done" for r in state.steps.values())
     assert Path("work/w1/blur/manifest.json").exists() and Path("work/w1/blur/ocr.jsonl").exists()
+    assert Path("work/w1/dub/timeline.json").exists()  # no pill to dub: empty timeline
     assert state.presenter == "Anna Bianchi"
     assert Path("work/w1/source.json").exists()
 
     again = runner.invoke(app, ["run", str(sample_video), "--webinar-id", "w1"])
-    assert again.exit_code == EXIT_STOPPED
-    assert "Step eseguiti" not in again.output  # probe skipped on resume
+    assert again.exit_code == 0
+    assert "Niente da fare" in again.output  # everything skipped on resume
 
 
 def test_status_table(sample_video: Path) -> None:
@@ -57,7 +58,7 @@ def test_status_table(sample_video: Path) -> None:
     lines = {line.split()[0]: line for line in result.output.splitlines()[1:]}
     assert "completato" in lines["probe"]
     assert "completato" in lines["blur_detect"]
-    assert "da fare" in lines["dub"]
+    assert "completato" in lines["dub"]
     assert "TOTALE" in lines
 
 
@@ -82,7 +83,7 @@ def test_step_command_reuses_stored_video(sample_video: Path) -> None:
     assert "Step eseguiti: transcribe" in forced.output
     assert runner.invoke(app, ["segment", "w1"]).exit_code == 0  # already done
     assert runner.invoke(app, ["blur", "detect", "w1"]).exit_code == 0  # already done
-    assert runner.invoke(app, ["dub", "w1"]).exit_code == EXIT_STOPPED
+    assert runner.invoke(app, ["dub", "w1"]).exit_code == 0  # already done
 
 
 def test_step_command_without_prior_run() -> None:

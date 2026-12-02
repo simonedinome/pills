@@ -10,7 +10,7 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -45,13 +45,22 @@ def render_clip(
     settings: RenderSettings,
     has_audio: bool,
     frame_filter: FrameFilter | None = None,
+    audio: Path | None = None,
+    freezes: Sequence[tuple[float, float]] = (),
 ) -> None:
-    """Write [start, end) of `video` to `out` (H.264 + AAC, faststart), atomically."""
+    """Write [start, end) of `video` to `out` (H.264 + AAC, faststart), atomically.
+
+    `audio` replaces the source soundtrack (EN dub). Each `(source_t, seconds)` in `freezes`
+    holds the frame shown at `source_t` for `seconds` (filtered first, so it stays blurred);
+    the output is longer than the source range by their total.
+    """
     if shutil.which("ffmpeg") is None:
         raise RenderError("ffmpeg non trovato.")
     fps = fps if 0 < fps <= 120 else FALLBACK_FPS
     w, h = even(width), even(height)
     duration = end - start
+    pending = sorted((t, round(sec * fps)) for t, sec in freezes if sec > 0)
+    out_duration = duration + sum(n for _, n in pending) / fps
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(f".{out.stem}.tmp.mp4")
 
@@ -59,17 +68,19 @@ def render_clip(
         "ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-i", str(video), "-t", f"{duration:.3f}",
         "-an", "-vf", f"fps={fps},scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1",
     ]  # fmt: skip
-    if has_audio:
-        audio = ["-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", str(video)]
+    if audio is not None:
+        audio_in = ["-i", str(audio)]
+    elif has_audio:
+        audio_in = ["-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", str(video)]
     else:
-        audio = ["-f", "lavfi", "-t", f"{duration:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
+        audio_in = ["-f", "lavfi", "-t", f"{duration:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
     encode = [
         "ffmpeg", "-v", "error", "-y",
         "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "pipe:0",
-        *audio, "-map", "0:v:0", "-map", "1:a:0",
+        *audio_in, "-map", "0:v:0", "-map", "1:a:0",
         "-c:v", "libx264", "-preset", settings.preset, "-crf", str(settings.crf),
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", settings.audio_bitrate,
-        "-movflags", "+faststart", "-t", f"{duration:.3f}", str(tmp),
+        "-movflags", "+faststart", "-t", f"{out_duration:.3f}", str(tmp),
     ]  # fmt: skip
 
     frame_bytes = w * h * 3
@@ -81,14 +92,21 @@ def render_clip(
             assert dec.stdout is not None and enc.stdin is not None
             try:
                 k = 0
+                last = b""
                 while chunk := dec.stdout.read(frame_bytes):
                     if len(chunk) < frame_bytes:
                         break
+                    t = start + k / fps
                     if frame_filter is not None:
                         frame = np.frombuffer(chunk, np.uint8).reshape(h, w, 3).copy()
-                        chunk = frame_filter(frame, start + k / fps).tobytes()
+                        chunk = frame_filter(frame, t).tobytes()
+                    while pending and pending[0][0] < t - 1e-6 and last:
+                        enc.stdin.write(last * pending.pop(0)[1])  # freeze the frame on screen
                     enc.stdin.write(chunk)
+                    last = chunk
                     k += 1
+                while pending and last:  # freezes at the very end of the range
+                    enc.stdin.write(last * pending.pop(0)[1])
             except BrokenPipeError:
                 pass
             except BaseException:

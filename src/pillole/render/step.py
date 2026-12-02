@@ -7,9 +7,11 @@ from pathlib import Path
 
 from pillole.blur.manifest import Manifest
 from pillole.core.probe import SourceInfo
-from pillole.core.steps import StepContext, StepFailed, StepNotImplemented, StepResult
+from pillole.core.steps import StepContext, StepFailed, StepResult
+from pillole.dub.timing import Timeline
 from pillole.render.blur_apply import make_filter
 from pillole.render.cut import plan_cuts
+from pillole.render.dub_audio import build_track
 from pillole.render.encode import even, render_clip
 from pillole.render.export import MetadataRow, write_metadata
 from pillole.render.naming import OUTPUT_NAME, output_name
@@ -29,8 +31,6 @@ def output_dir(ctx: StepContext) -> Path:
 
 def run(ctx: StepContext) -> StepResult:
     settings, ws = ctx.settings, ctx.workspace
-    if "en" in settings.languages:
-        raise StepNotImplemented("render (en)")  # EN audio and freeze frames arrive with T27
     source = SourceInfo.load(ws.source)
     segments = Segments.load(ws.segments)
     cuts = plan_cuts(segments, Transcript.load(ws.transcript), source.duration, settings.render)
@@ -44,6 +44,7 @@ def run(ctx: StepContext) -> StepResult:
             Manifest.load(ws.blur_manifest), settings.blur.style, settings.blur.motion_fps,
             (source.width, source.height), (even(source.width), even(source.height)),
         )  # fmt: skip
+    timeline = Timeline.load(ws.dub_timeline) if "en" in settings.languages else None
     out = output_dir(ctx)
     out.mkdir(parents=True, exist_ok=True)
     only_pillola, only_lang = ctx.extra.get("only_pillola"), ctx.extra.get("only_lang")
@@ -62,12 +63,21 @@ def run(ctx: StepContext) -> StepResult:
             name = output_name(cut.pillola, cut.segment.title_it, lang)
             path = out / name
             if (only_pillola in (None, cut.pillola)) and (only_lang in (None, lang)):
+                audio, freezes = None, []
+                if lang == "en":
+                    pill = timeline.pill(cut.pillola) if timeline else None
+                    if pill is None or abs(pill.src_start - cut.start) > 1e-3:
+                        msg = f"doppiaggio della pillola {cut.pillola} mancante o superato"
+                        raise StepFailed("render", f"{msg}: esegui `pillole dub`.")
+                    audio = ws.dub_dir / f"pill_{cut.pillola:02d}_en.wav"
+                    build_track(pill, ws.dir, audio)
+                    freezes = pill.freezes
                 log.info("render: %s (%.1f s)", name, cut.duration)
                 render_clip(
                     Path(source.path), cut.start, cut.end, path,
                     fps=source.fps, width=source.width, height=source.height,
                     settings=settings.render, has_audio=source.audio_codec is not None,
-                    frame_filter=frame_filter,
+                    frame_filter=frame_filter, audio=audio, freezes=freezes,
                 )  # fmt: skip
             if not path.exists():
                 continue
