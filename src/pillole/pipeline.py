@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pillole.blur import step as blur_step
 from pillole.core.config import Settings
 from pillole.core.probe import probe
 from pillole.core.state import State
@@ -96,7 +97,7 @@ def build_steps() -> list[StepDef]:
             inputs=lambda c: [ws(c).transcript],
         ),
         StepDef(
-            "blur_detect", _todo("blur_detect").run, ("probe",), (*BLUR_DETECT_KEYS, *LLM_KEYS),
+            "blur_detect", blur_step.run, ("probe",), (*BLUR_DETECT_KEYS, *LLM_KEYS),
             inputs=lambda c: [ws(c).source], enabled=blur_on,
             params=lambda c: {"presenter": c.presenter},
         ),

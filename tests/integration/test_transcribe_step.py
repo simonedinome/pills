@@ -61,8 +61,8 @@ def test_extract_audio_error(tmp_path: Path) -> None:
 def test_transcribe_step_writes_transcript_and_resumes(sample_video: Path, tmp_path: Path) -> None:
     pipeline = Pipeline(_settings(tmp_path, WORDS), work_root=tmp_path / "work")
     outcome = pipeline.run(sample_video, "w1")
-    assert outcome.executed == ["probe", "transcribe", "segment"]
-    assert outcome.stopped_at == "blur_detect"
+    assert outcome.executed == ["probe", "transcribe", "segment", "blur_detect"]
+    assert outcome.stopped_at == "dub"
     ws = pipeline.workspace("w1")
     transcript = Transcript.load(ws.transcript)
     assert [s.text for s in transcript.sentences] == ["Buongiorno a tutti.", "Iniziamo"]

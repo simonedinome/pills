@@ -25,22 +25,23 @@ def _cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "stt.json").write_text(json.dumps(words))
     (tmp_path / "llm.json").write_text(json.dumps([{"segments": [ALTRO]}]))
     (tmp_path / "config.yaml").write_text(
-        "providers: {stt: fake, llm: fake}\n"
+        "providers: {stt: fake, llm: fake, pii: fake}\n"
         "fake: {transcript: stt.json, llm_responses: llm.json}\n",
         encoding="utf-8",
     )
 
 
-def test_run_segments_then_stops_cleanly_at_blur_detect(sample_video: Path) -> None:
+def test_run_detects_blur_then_stops_cleanly_at_dub(sample_video: Path) -> None:
     result = runner.invoke(
         app, ["run", str(sample_video), "--webinar-id", "w1", "--presenter", "Anna Bianchi"]
     )
     assert result.exit_code == EXIT_STOPPED, result.output
-    assert "blur_detect" in result.output and "Traceback" not in result.output
-    assert "Step eseguiti: probe, transcribe, segment" in result.output
+    assert "'dub'" in result.output and "Traceback" not in result.output
+    assert "Step eseguiti: probe, transcribe, segment, blur_detect" in result.output
     state = State.load(Path("work/w1/state.json"))
-    assert state.steps["segment"].status == "done"
-    assert state.steps["blur_detect"].status == "pending"
+    assert state.steps["blur_detect"].status == "done"
+    assert state.steps["dub"].status == "pending"
+    assert Path("work/w1/blur/manifest.json").exists() and Path("work/w1/blur/ocr.jsonl").exists()
     assert state.presenter == "Anna Bianchi"
     assert Path("work/w1/source.json").exists()
 
@@ -55,8 +56,8 @@ def test_status_table(sample_video: Path) -> None:
     assert result.exit_code == 0, result.output
     lines = {line.split()[0]: line for line in result.output.splitlines()[1:]}
     assert "completato" in lines["probe"]
-    assert "completato" in lines["segment"]
-    assert "da fare" in lines["blur_detect"]
+    assert "completato" in lines["blur_detect"]
+    assert "da fare" in lines["dub"]
     assert "TOTALE" in lines
 
 
@@ -80,7 +81,8 @@ def test_step_command_reuses_stored_video(sample_video: Path) -> None:
     forced = runner.invoke(app, ["transcribe", "w1", "--force"])
     assert "Step eseguiti: transcribe" in forced.output
     assert runner.invoke(app, ["segment", "w1"]).exit_code == 0  # already done
-    assert runner.invoke(app, ["blur", "detect", "w1"]).exit_code == EXIT_STOPPED
+    assert runner.invoke(app, ["blur", "detect", "w1"]).exit_code == 0  # already done
+    assert runner.invoke(app, ["dub", "w1"]).exit_code == EXIT_STOPPED
 
 
 def test_step_command_without_prior_run() -> None:
