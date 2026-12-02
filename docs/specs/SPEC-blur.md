@@ -13,7 +13,7 @@ e permettere di aggiungerne o rimuoverne da CLI prima del render. Attivabile e d
 | `rewards_number` (member id del programma reward) | regex: 16 cifre, anche a gruppi di 4 separati da spazio o trattino (es. `6006637805278959`) | on |
 | `address` | LLM | on |
 | `phone` | regex | on |
-| `card_number` | regex 13–19 cifre + controllo di Luhn (un numero di 16 cifre valido per Luhn è classificato carta) | on |
+| `card_number` | regex 13–19 cifre + controllo di Luhn; un numero di 16 cifre è una carta solo se la riga dice «carta», «card», «visa»… (altrimenti è un member id: i member id possono superare Luhn) | on |
 
 Restano **visibili** sempre: il nome del relatore (`--presenter` e `blur.keep_visible.names`), la sua miniatura,
 i nomi degli hotel e i prezzi.

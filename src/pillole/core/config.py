@@ -41,6 +41,7 @@ class ProvidersSettings(_Section):
     stt: str = "azure"
     tts: str = "azure"
     llm: str = "gemini"
+    pii: str = "llm"  # llm | fake: classifies names and addresses in OCR text
 
 
 class AzureSettings(_Section):
@@ -139,6 +140,7 @@ class FakeSettings(_Section):
     transcript: Path | None = None
     llm_responses: Path | None = None
     tts_seconds_per_word: float = Field(0.4, gt=0)
+    pii_terms: dict[str, list[str]] = Field(default_factory=dict)  # category -> exact terms
 
 
 class _YamlSource(PydanticBaseSettingsSource):

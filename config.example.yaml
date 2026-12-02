@@ -4,6 +4,7 @@ providers:
   stt: azure            # azure | elevenlabs | gemini | fake
   tts: azure            # azure | elevenlabs | gemini | fake
   llm: gemini           # used by segment, dub/translate, blur/detect
+  pii: llm              # llm | fake: names and addresses in on-screen text
 azure:      { region: westeurope, stt_locale: it-IT, tts_voice: en-GB-RyanNeural }
 elevenlabs: { stt_model: scribe_v2, tts_model: "", tts_voice_id: "" }
 gemini:     { stt_model: gemini-3.5-transcribe, tts_model: gemini-3.8-flash-tts, tts_voice: "", llm_model: gemini-3.8-flash }

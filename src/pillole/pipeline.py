@@ -45,6 +45,8 @@ BLUR_DETECT_KEYS = (
     "blur.motion_fps",
     "blur.pad_seconds",
     "blur.pad_pixels",
+    "blur.ocr_engine",
+    "providers.pii",
 )
 
 

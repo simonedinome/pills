@@ -71,5 +71,11 @@ def llm(settings: Settings, secrets: Secrets | None = None) -> Llm:
     return p
 
 
+def pii_classifier(settings: Settings, secrets: Secrets | None = None) -> PiiClassifier:
+    p = create("pii", settings.providers.pii, settings, secrets)
+    assert isinstance(p, PiiClassifier)
+    return p
+
+
 def _load_builtin() -> None:
     importlib.import_module("pillole.providers")

@@ -37,14 +37,9 @@ class Synthesis(BaseModel):
     cost_usd: float = 0.0
 
 
-class TextLine(BaseModel):
-    """One OCR line: text plus its box [x1, y1, x2, y2] in source pixels."""
-
-    text: str
-    box: tuple[int, int, int, int]
-
-
 class PiiHit(BaseModel):
+    """`text` (a substring of line `line`) is personal data of `category`."""
+
     line: int
     category: str
     text: str
@@ -77,4 +72,4 @@ class Llm(Protocol):
 class PiiClassifier(Protocol):
     name: str
 
-    def classify(self, lines: list[TextLine], keep_visible: list[str]) -> list[PiiHit]: ...
+    def classify(self, lines: list[str], keep_visible: list[str]) -> list[PiiHit]: ...
