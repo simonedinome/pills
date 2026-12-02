@@ -4,17 +4,25 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterator
 from pathlib import Path
 
 from pillole.blur.detect import ClassifyCache, cache_context, detect
 from pillole.blur.leakcheck import check
 from pillole.blur.manifest import Manifest, merge
-from pillole.blur.ocr import OcrFrame, make_engine, read_cache, write_cache
+from pillole.blur.ocr import (
+    OcrFrame,
+    ResumableCache,
+    complete_cache_matches,
+    make_engine,
+    read_cache,
+    video_signature,
+)
+from pillole.blur.progress import Progress
 from pillole.blur.report import write_report
 from pillole.blur.sampler import analysed_frames, decode
 from pillole.blur.track import track
 from pillole.core import registry
+from pillole.core.config import BlurSettings
 from pillole.core.probe import SourceInfo
 from pillole.core.steps import StepContext, StepFailed, StepResult
 from pillole.render.step import output_dir
@@ -28,21 +36,49 @@ def keep_list(ctx: StepContext) -> list[str]:
     return names + list(ctx.settings.blur.keep_visible.names)
 
 
+def ocr_video(
+    cache_path: Path, video: Path, source: SourceInfo, blur: BlurSettings
+) -> list[OcrFrame]:
+    """OCR of the analysed frames, resumable: an interrupted pass continues where it stopped."""
+    header = {
+        "engine": blur.ocr_engine, "video": video_signature(video),
+        "sample_fps": blur.sample_fps, "motion_fps": blur.motion_fps,
+    }  # fmt: skip
+    cache = ResumableCache(cache_path, header)
+    if complete_cache_matches(cache_path, cache.header):
+        log.info("blur: OCR già completo per questo video, lo riuso")
+        return list(read_cache(cache_path))
+    start, first_index = 0.0, 0
+    if cache.last_t is not None:
+        start = cache.last_t
+        first_index = round(start * blur.motion_fps)
+        log.info("blur: riprendo l'OCR da %s (%d frame già analizzati)",
+                 _clock(start), len(cache.frames))  # fmt: skip
+    engine = make_engine(blur.ocr_engine)
+    progress = Progress("OCR", source.duration, start, len(cache.frames))
+    started = time.monotonic()
+    decoded = decode(video, blur.motion_fps, source.width, source.height, start=start)
+    try:
+        for frame in analysed_frames(decoded, blur.sample_fps, blur.motion_fps,
+                                     first_index=first_index, resume=start > 0,
+                                     on_frame=progress.update):  # fmt: skip
+            cache.append(OcrFrame(t=round(frame.t, 3), lines=engine.read(frame.image)))
+    finally:
+        cache.close()
+    cache.finish()
+    log.info("blur: OCR su %d frame in %.0f s", len(cache.frames), time.monotonic() - started)
+    return cache.frames
+
+
+def _clock(seconds: float) -> str:
+    m, s = divmod(int(seconds), 60)
+    return f"{m}:{s:02d}"
+
+
 def run(ctx: StepContext) -> StepResult:
     ws, blur = ctx.workspace, ctx.settings.blur
     source = SourceInfo.load(ws.source)
-    engine = make_engine(blur.ocr_engine)
-    started = time.monotonic()
-
-    def ocr() -> Iterator[OcrFrame]:
-        frames = decode(Path(source.path), blur.motion_fps, source.width, source.height)
-        for frame in analysed_frames(frames, blur.sample_fps, blur.motion_fps):
-            yield OcrFrame(t=round(frame.t, 3), lines=engine.read(frame.image))
-
-    count = write_cache(ws.blur_ocr, engine.name, ocr())
-    log.info("blur: OCR su %d frame in %.0f s", count, time.monotonic() - started)
-
-    frames = list(read_cache(ws.blur_ocr))
+    frames = ocr_video(ws.blur_ocr, Path(source.path), source, blur)
     keep = keep_list(ctx)
     classifier = registry.pii_classifier(ctx.settings)
     model = str(getattr(classifier, "model", ""))

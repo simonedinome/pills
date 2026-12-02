@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -74,20 +74,36 @@ def decode(
 
 
 def analysed_frames(
-    frames: Iterator[Frame], sample_fps: float, motion_fps: float
+    frames: Iterator[Frame],
+    sample_fps: float,
+    motion_fps: float,
+    *,
+    first_index: int = 0,
+    resume: bool = False,
+    on_frame: Callable[[float, bool], None] | None = None,
 ) -> Iterator[Frame]:
-    """Select the frames worth OCR: on the sample grid or in motion, and changed since last OCR."""
+    """Select the frames worth OCR: on the sample grid or in motion, and changed since last OCR.
+
+    `first_index` is the index of the first decoded frame on the `motion_fps` grid (so the sample
+    grid stays aligned when decoding starts mid-video). With `resume`, the first frame is the last
+    one already analysed: it seeds the comparison and is not yielded again. `on_frame(t, analysed)`
+    is called for every decoded frame (progress reporting).
+    """
     step = max(1, round(motion_fps / sample_fps))
     last_thumb: np.ndarray | None = None
     prev_thumb: np.ndarray | None = None
     moving = False
-    for k, frame in enumerate(frames):
+    for k, frame in enumerate(frames, start=first_index):
         thumb = thumbnail(frame.image)
+        if resume and k == first_index:
+            last_thumb = prev_thumb = thumb
+            continue
         motion = prev_thumb is not None and changed_tiles(thumb, prev_thumb) > 0
         candidate = k % step == 0 or motion or moving
         moving, prev_thumb = motion, thumb
-        if not candidate:
-            continue
-        if last_thumb is None or changed_tiles(thumb, last_thumb) > 0:
+        selected = candidate and (last_thumb is None or changed_tiles(thumb, last_thumb) > 0)
+        if on_frame is not None:
+            on_frame(frame.t, selected)
+        if selected:
             last_thumb = thumb
             yield frame

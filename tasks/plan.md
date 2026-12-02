@@ -44,6 +44,10 @@ Each one needs an OK through plan approval, because several touch "ask first" it
       - Timings on 4 cores: `blur_detect` 2:39 and `blur_check` 2:30, for 1:48 of video.
       - That is about 1.5× the video duration per pass, over the ≤ 1× target, because each frame is dense with text (~3 s of OCR per frame).
       - On 8-core Codespaces it is still to be measured. If it is too slow, OCR only the changed tiles.
+18. **Interruptions** (seen on Codespaces when it stopped for inactivity):
+    - OCR writes `blur/ocr.partial.jsonl` as it goes. A rerun resumes from the last analysed frame, and a complete cache for the same video and settings is reused.
+    - `blur_detect` and `blur_check` log progress and an ETA every 30 s.
+    - `status` tells "in corso" from "interrotto" using the step's pid/host.
 17. **`--blur/--no-blur`:** a saved `--no-blur` can be undone with `--blur`.
 12. **Pause splits** (approved 2026-12-02 after the live run): a pause > 0.8 s splits a sentence only if both pieces last ≥ 1.5 s; shorter fragments merge into the neighbour. Punctuation breaks always apply. On the live clip this took 20 sentences down to 16 and removed one-word sentences such as "e". SPEC-transcribe is updated to match.
 

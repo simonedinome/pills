@@ -26,13 +26,26 @@ segmentazione e blur).
    macchina **8-core**: è quella su cui si misurano i tempi del blur. Il primo avvio richiede
    qualche minuto per l'installazione.
 3. **Carica il video**: trascinalo nella cartella `input/` nel pannello dei file.
-4. **Lancia la pipeline** nel terminale:
+4. **Lancia la pipeline** nel terminale. Su un webinar lungo il blur richiede decine di minuti:
+   lancialo in modo che continui anche se chiudi il terminale, con il log in `run.log`
+   (il nome del file va tra virgolette se contiene spazi).
 
    ```bash
-   uv run pillole run input/webinar.mp4 --webinar-id test-1 --langs it --presenter "Nome Cognome" --category "Revenue Management"
+   nohup uv run pillole run "input/webinar.mp4" --webinar-id test-1 --langs it --presenter "Nome Cognome" --category "Revenue Management" > run.log 2>&1 &
+   ```
+
+   Segui l'avanzamento (Ctrl+C chiude solo la visualizzazione): ogni 30 secondi il blur scrive
+   a che punto è e quanto manca.
+
+   ```bash
+   tail -f run.log
    ```
 
    Il doppiaggio inglese non è ancora disponibile: per ora usa sempre `--langs it`.
+   Codespaces si ferma dopo 30 minuti senza tua attività e interrompe anche i comandi: alza il
+   limite in GitHub → *Settings* → *Codespaces* → *Default idle timeout* (fino a 240 minuti).
+   Se il run si interrompe, rilancia lo stesso comando: riparte dallo step in cui si era fermato
+   e, dentro il blur, dal punto del video già analizzato.
 5. **Controlla lo stato e i tempi** (il blur è `blur_detect` + `blur_check`):
 
    ```bash

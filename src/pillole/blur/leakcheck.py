@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from pillole.blur.detect import ClassifyCache, cache_context, detect
 from pillole.blur.manifest import Manifest, norm
 from pillole.blur.ocr import OcrFrame, make_engine
+from pillole.blur.progress import Progress
 from pillole.blur.sampler import analysed_frames, decode
 from pillole.core.artifacts import Artifact
 from pillole.core.config import Settings
@@ -71,10 +72,12 @@ def check(
     for row in Metadata.load(output_dir / "metadata.json").pillole:
         video = output_dir / row.file
         info = probe(video)
+        progress = Progress(f"controllo {row.file}", info.duration)
         frames = [
             OcrFrame(t=round(f.t, 3), lines=engine.read(f.image))
             for f in analysed_frames(decode(video, blur.motion_fps, info.width, info.height),
-                                     blur.motion_fps, blur.motion_fps)
+                                     blur.motion_fps, blur.motion_fps,
+                                     on_frame=progress.update)
         ]  # fmt: skip
         report.checked_files.append(row.file)
         for d in detect(frames, classifier, keep, blur.categories, cache):
