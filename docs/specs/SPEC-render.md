@@ -1,7 +1,5 @@
 # Spec: render
 
-Stato: BOZZA — in attesa di approvazione.
-
 ## Objective
 Tagliare dal video sorgente le pillole indicate in `segments.json` (solo i segmenti con `pillola` non nullo),
 applicare il blur e l'audio della lingua, ed esportare un MP4 per pillola e per lingua più i metadati
@@ -23,7 +21,7 @@ applicare il blur e l'audio della lingua, ed esportare un MP4 per pillola e per 
    che taglierebbe sui keyframe.
 
 ## Elaborazione (un solo passaggio per pillola e lingua)
-1. PyAV decodifica i fotogrammi dell'intervallo.
+1. ffmpeg decodifica i fotogrammi dell'intervallo a fps costante (gestisce anche i video a frame rate variabile).
 2. Blur (se attivo): si applicano i riquadri del manifest attivi in quel momento, interpolati tra i punti
    del `track`, nello stile `blur.style`. Il blur si applica sempre nel tempo **sorgente**.
 3. EN: i freeze frame del `dub/timeline.json` ripetono il fotogramma già oscurato; una sola mappa
