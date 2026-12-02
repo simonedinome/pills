@@ -76,7 +76,7 @@ def run_check(ctx: StepContext) -> StepResult:
         segments = Segments.load(ws.segments) if ws.segments.exists() else None
         source = SourceInfo.load(ws.source)
         write_report(ws.blur_report, ws.webinar_id, Path(source.path), manifest, segments,
-                     ws.blur_leakcheck)  # fmt: skip
+                     ws.blur_leakcheck, output_dir(ctx))  # fmt: skip
     if report.leaks:
         raise StepFailed(
             "blur_check",

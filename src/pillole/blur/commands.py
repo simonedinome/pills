@@ -19,8 +19,10 @@ class BlurError(Exception):
 
 
 class BlurReview:
-    def __init__(self, workspace: Workspace, settings: Settings) -> None:
-        self.ws, self.settings = workspace, settings
+    def __init__(
+        self, workspace: Workspace, settings: Settings, pills_dir: Path | None = None
+    ) -> None:
+        self.ws, self.settings, self.pills_dir = workspace, settings, pills_dir
         if not self.ws.blur_manifest.exists():
             raise BlurError(
                 f"Nessun manifest per '{workspace.webinar_id}': esegui prima "
@@ -74,5 +76,6 @@ class BlurReview:
 
     def report(self) -> Path:
         write_report(self.ws.blur_report, self.ws.webinar_id, Path(self._source().path),
-                     self.manifest, self._segments(), self.ws.blur_leakcheck)  # fmt: skip
+                     self.manifest, self._segments(), self.ws.blur_leakcheck,
+                     self.pills_dir)  # fmt: skip
         return self.ws.blur_report

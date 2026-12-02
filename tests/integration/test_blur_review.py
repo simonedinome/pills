@@ -97,6 +97,7 @@ def test_report_is_self_contained_and_stays_in_work(ws: Workspace) -> None:
     zoom, context = _images(page)
     assert zoom.shape[1] == 320  # crop at native resolution: the 320×240 source is not shrunk
     assert context.shape[:2] == (240, 320)  # small source: the context keeps its size
+    assert "Pillole non ancora renderizzate" in page  # no "as in the pill" image yet
     assert "Leak check non ancora eseguito" in page
     assert ws.blur_report.parent == ws.blur_dir
 

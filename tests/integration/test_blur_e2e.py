@@ -145,6 +145,25 @@ def test_rendered_pill_hides_every_pii_box_and_keeps_the_rest(blur_run: dict[str
     assert all(n <= 1 for n in per_item.values()), hidden
 
 
+def test_report_shows_each_item_as_it_appears_in_the_pill(blur_run: dict[str, Any]) -> None:
+    import base64
+
+    from pillole.blur.report import write_report
+
+    ws = blur_run["pipeline"].workspace("fx")
+    write_report(ws.blur_report, "fx", blur_run["root"] / "fx" / "video.mp4",
+                 Manifest.load(ws.blur_manifest), None, ws.blur_leakcheck,
+                 blur_run["root"] / "output" / "fx")  # fmt: skip
+    page = ws.blur_report.read_text()
+    after = re.findall(r'alt="(B\d+) nella pillola" src="data:image/jpeg;base64,([^"]+)"', page)
+    assert len(after) == len(Manifest.load(ws.blur_manifest).items)
+    covered = 0
+    for _, b64 in after:
+        img = cv2.imdecode(np.frombuffer(base64.b64decode(b64), np.uint8), cv2.IMREAD_COLOR)
+        covered += bool((np.abs(img.astype(int) - np.array(FILL)) <= 15).all(axis=2).any())
+    assert covered == len(after)  # every "after" crop shows the solid blur box
+
+
 def test_removed_item_is_visible_again_after_render(blur_run: dict[str, Any]) -> None:
     """SPEC-blur criterion 3: `blur remove` reaches the next render."""
     pipeline, ws = blur_run["pipeline"], blur_run["pipeline"].workspace("fx")

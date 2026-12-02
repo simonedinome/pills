@@ -242,7 +242,8 @@ def blur_detect(webinar_id: IdArg, force: ForceOpt = False, config: ConfigOpt = 
 def _review(webinar_id: str, config: Path | None) -> BlurReview:
     pipeline = _pipeline(config, webinar_id)
     try:
-        return BlurReview(pipeline.workspace(webinar_id), pipeline.settings)
+        pills = pipeline.output_root / webinar_id
+        return BlurReview(pipeline.workspace(webinar_id), pipeline.settings, pills)
     except (BlurError, ArtifactError) as exc:
         _fail(str(exc))
 
