@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import re
 import tempfile
+import wave
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -22,7 +23,7 @@ from google.genai import errors as genai_errors
 from google.genai import types
 
 from pillole.core.config import Secrets, Settings
-from pillole.core.protocols import LlmResponse, Transcription, Word
+from pillole.core.protocols import LlmResponse, Synthesis, Transcription, Word
 from pillole.core.registry import register
 from pillole.core.retry import ProviderError, TransientError, retry
 from pillole.transcribe.audio import audio_duration, slice_audio
@@ -40,6 +41,8 @@ ESTIMATED_USD_PER_AUDIO_HOUR = 0.50
 ESTIMATED_USD_PER_M_INPUT_TOKENS = 0.30
 ESTIMATED_USD_PER_M_OUTPUT_TOKENS = 2.50
 LLM_TEMPERATURE = 0.2
+ESTIMATED_USD_PER_M_AUDIO_OUTPUT_TOKENS = 10.0
+DEFAULT_TTS_VOICE = "Kore"
 
 _OFFSET = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*s?\s*$")
 
@@ -94,6 +97,71 @@ class GeminiLlm:
             )
 
         return retry(call, step=f"llm/{self.name}")
+
+
+@register("tts", "gemini")
+class GeminiSynthesizer:
+    """English speech for one sentence; the response is a WAV (or raw PCM with its rate)."""
+
+    name = "gemini"
+
+    def __init__(self, settings: Settings, secrets: Secrets, client: Any | None = None) -> None:
+        self.model = settings.gemini.tts_model
+        self.voice = settings.gemini.tts_voice or DEFAULT_TTS_VOICE
+        self._client: Any = client or make_client(secrets)
+
+    def synthesize(self, text: str, out: Path) -> Synthesis:
+        config = types.GenerateContentConfig(
+            response_modalities=["AUDIO"],
+            speech_config=types.SpeechConfig(
+                voice_config=types.VoiceConfig(
+                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self.voice)
+                ),
+                language_code="en-US",
+            ),
+        )
+
+        def call() -> tuple[bytes, str, int]:
+            try:
+                response = self._client.models.generate_content(
+                    model=self.model, contents=text, config=config
+                )
+            except genai_errors.APIError as exc:
+                raise _classify(exc) from exc
+            parts = response.candidates[0].content.parts if response.candidates else []
+            blob = next((p.inline_data for p in parts or [] if p.inline_data), None)
+            if blob is None or not blob.data:
+                raise TransientError("gemini tts: risposta senza audio")
+            usage = response.usage_metadata
+            tokens = (usage.candidates_token_count or 0) if usage else 0
+            return blob.data, blob.mime_type or "", tokens
+
+        data, mime, tokens = retry(call, step="dub")
+        write_wav(data, mime, out)
+        return Synthesis(
+            path=out, duration=wav_duration(out),
+            cost_usd=tokens / 1e6 * ESTIMATED_USD_PER_M_AUDIO_OUTPUT_TOKENS,
+        )  # fmt: skip
+
+
+def write_wav(data: bytes, mime: str, out: Path) -> None:
+    """Save TTS audio: a complete WAV as is, raw 16-bit PCM wrapped with its sample rate."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if data[:4] == b"RIFF":
+        out.write_bytes(data)
+        return
+    match = re.search(r"rate=(\d+)", mime)
+    rate = int(match.group(1)) if match else 24_000
+    with wave.open(str(out), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(data)
+
+
+def wav_duration(path: Path) -> float:
+    with wave.open(str(path), "rb") as handle:
+        return handle.getnframes() / handle.getframerate()
 
 
 @dataclass(frozen=True)

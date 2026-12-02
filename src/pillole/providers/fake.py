@@ -7,6 +7,8 @@ import wave
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from pillole.core.config import ConfigError, Secrets, Settings
 from pillole.core.protocols import LlmResponse, Synthesis, Transcription, Word
 from pillole.core.registry import register
@@ -57,7 +59,7 @@ class FakeLlm:
 
 @register("tts", "fake")
 class FakeSynthesizer:
-    """Writes a silent mono WAV whose length is proportional to the word count."""
+    """Writes a quiet 220 Hz tone whose length is proportional to the word count."""
 
     name = "fake"
 
@@ -72,5 +74,6 @@ class FakeSynthesizer:
             wav.setnchannels(1)
             wav.setsampwidth(2)
             wav.setframerate(SAMPLE_RATE)
-            wav.writeframes(b"\x00\x00" * frames)
+            tone = (np.sin(2 * np.pi * 220 * np.arange(frames) / SAMPLE_RATE) * 3000).astype("<i2")
+            wav.writeframes(tone.tobytes())
         return Synthesis(path=out, duration=frames / SAMPLE_RATE)

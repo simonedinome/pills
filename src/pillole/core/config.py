@@ -39,7 +39,7 @@ class _Section(BaseModel):
 
 class ProvidersSettings(_Section):
     stt: str = "azure"
-    tts: str = "azure"
+    tts: str = "gemini"  # only gemini is implemented so far
     llm: str = "gemini"
     pii: str = "llm"  # llm | fake: classifies names and addresses in OCR text
 
@@ -59,7 +59,7 @@ class ElevenLabsSettings(_Section):
 class GeminiSettings(_Section):
     stt_model: str = "gemini-3.5-transcribe"
     tts_model: str = "gemini-3.8-flash-tts"
-    tts_voice: str = ""
+    tts_voice: str = "Kore"
     llm_model: str = "gemini-3.8-flash"
 
 
