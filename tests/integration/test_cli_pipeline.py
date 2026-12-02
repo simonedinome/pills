@@ -5,7 +5,7 @@ import pytest
 from typer.testing import CliRunner
 
 from pillole import Pipeline, Settings
-from pillole.cli import EXIT_NOT_IMPLEMENTED, EXIT_STOPPED, app
+from pillole.cli import EXIT_STOPPED, app
 from pillole.core.state import State
 
 runner = CliRunner()
@@ -129,8 +129,6 @@ def test_invalid_config_is_reported(tmp_path: Path) -> None:
     assert "segrete" in result.output
 
 
-@pytest.mark.parametrize("args", [["blur", "check", "w1"]])
-def test_unimplemented_commands(args: list[str]) -> None:
-    result = runner.invoke(app, args)
-    assert result.exit_code == EXIT_NOT_IMPLEMENTED
-    assert "non ancora implementato" in result.output
+def test_blur_check_before_any_run_fails_clearly() -> None:
+    result = runner.invoke(app, ["blur", "check", "w9"])
+    assert result.exit_code == 1 and "pillole run" in result.output

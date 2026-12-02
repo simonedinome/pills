@@ -17,7 +17,6 @@ from pillole.core.workspace import WorkspaceError
 from pillole.pipeline import STEP_NAMES, Pipeline, PipelineError, RunOutcome
 
 EXIT_FAILED = 1
-EXIT_NOT_IMPLEMENTED = 2
 EXIT_STOPPED = 3
 
 STATUS_LABELS = {
@@ -96,10 +95,6 @@ def _overrides(no_blur: bool, langs: str | None) -> dict[str, Any]:
     if langs:
         overrides["languages"] = [x.strip() for x in langs.split(",") if x.strip()]
     return overrides
-
-
-def _not_implemented(command: str) -> NoReturn:
-    _fail(f"Comando '{command}' non ancora implementato.", EXIT_NOT_IMPLEMENTED)
 
 
 def _report(outcome: RunOutcome) -> None:
