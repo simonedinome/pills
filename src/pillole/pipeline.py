@@ -23,6 +23,7 @@ from pillole.core.steps import (
     StepStatusView,
 )
 from pillole.core.workspace import Workspace
+from pillole.dub import step as dub_step
 from pillole.render import step as render_step
 from pillole.segment import step as segment_step
 from pillole.transcribe import step as transcribe_step
@@ -61,13 +62,6 @@ class RunOutcome:
     stopped_at: str | None = None
 
 
-def _todo(name: str) -> StepDef:
-    def run(_: StepContext) -> StepResult:
-        raise StepNotImplemented(name)
-
-    return StepDef(name, run)
-
-
 def _run_probe(ctx: StepContext) -> StepResult:
     assert ctx.video is not None
     probe(ctx.video).save(ctx.workspace.source)
@@ -102,8 +96,9 @@ def build_steps() -> list[StepDef]:
             params=lambda c: {"presenter": c.presenter},
         ),
         StepDef(
-            "dub", _todo("dub").run, ("segment",), ("dub", *TTS_KEYS, *LLM_KEYS),
-            inputs=lambda c: [ws(c).transcript, ws(c).segments], enabled=english,
+            "dub", dub_step.run, ("segment",),
+            ("dub", "render.pad_before", "render.pad_after", *TTS_KEYS, *LLM_KEYS),
+            inputs=lambda c: [ws(c).transcript, ws(c).segments, ws(c).source], enabled=english,
         ),
         StepDef(
             "render", render_step.run, ("segment", "blur_detect", "dub"),
