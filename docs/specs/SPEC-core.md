@@ -13,7 +13,7 @@ Segreti (API key) solo da `.env` / variabili d'ambiente, mai nel YAML.
 languages: [it, en]
 providers:
   stt: azure            # azure | elevenlabs | gemini
-  tts: azure            # azure | elevenlabs | gemini
+  tts: gemini           # gemini (azure | elevenlabs: da implementare)
   llm: gemini           # usato da segment, dub/translate, blur/detect
 azure:      { region: westeurope, stt_locale: it-IT, tts_voice: en-GB-RyanNeural }
 elevenlabs: { stt_model: scribe_v2, tts_model: <da config>, tts_voice_id: <da config> }

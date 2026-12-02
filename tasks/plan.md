@@ -44,6 +44,12 @@ Each one needs an OK through plan approval, because several touch "ask first" it
       - Timings on 4 cores: `blur_detect` 2:39 and `blur_check` 2:30, for 1:48 of video.
       - That is about 1.5× the video duration per pass, over the ≤ 1× target, because each frame is dense with text (~3 s of OCR per frame).
       - On 8-core Codespaces it is still to be measured. If it is too slow, OCR only the changed tiles.
+19. **Dub** (Phase 6, live on the user's clip on 2026-12-02):
+    - 15 sentences translated and voiced by Gemini (`gemini-3.8-flash` + `gemini-3.8-flash-tts`, voice `Kore`) in 29 s for about $0.02.
+    - English came out shorter than Italian everywhere: no speed-up, no freeze.
+    - The EN pill is 106.2 s long, with audio and video matching.
+    - Azure and ElevenLabs TTS are deferred.
+    - The blur is paused at the user's request (runs use `--no-blur`).
 18. **Interruptions** (seen on Codespaces when it stopped for inactivity):
     - OCR writes `blur/ocr.partial.jsonl` as it goes. A rerun resumes from the last analysed frame, and a complete cache for the same video and settings is reused.
     - `blur_detect` and `blur_check` log progress and an ETA every 30 s.

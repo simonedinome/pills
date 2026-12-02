@@ -206,3 +206,13 @@ def test_step_records_its_process_while_running(tmp_path: Path) -> None:
     runner._steps[0] = replace(runner._steps[0], run=spy)
     runner.run()
     assert seen == [os.getpid()]
+
+
+def test_skipped_step_shows_no_old_duration(tmp_path: Path) -> None:
+    g = Graph(tmp_path)
+    g.runner().run()
+    g.c_enabled = False
+    g.out("c").write_text("placeholder")
+    g.runner().run()
+    rec = State.load(g.ws.state).steps["c"]
+    assert rec.status == "skipped" and rec.duration_seconds is None and rec.cost_usd == 0

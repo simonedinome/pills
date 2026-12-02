@@ -242,6 +242,8 @@ class Runner:
 
     def _finish(self, rec: StepRecord, status: Literal["done", "skipped"], fp: str) -> None:
         rec.status, rec.pid, rec.host = status, None, None
+        if status == "skipped":  # nothing ran: drop figures left by an earlier run
+            rec.duration_seconds, rec.cost_usd, rec.started_at = None, 0.0, None
         rec.fingerprint = fp
         rec.finished_at = utcnow()
         self._save()

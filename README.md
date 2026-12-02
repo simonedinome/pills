@@ -41,7 +41,8 @@ segmentazione e blur).
    tail -f run.log
    ```
 
-   Il doppiaggio inglese non è ancora disponibile: per ora usa sempre `--langs it`.
+   Per avere anche la versione inglese doppiata usa `--langs it,en`; con `--no-blur` salti il blur
+   (utile finché non serve). La voce inglese si cambia in `config.yaml` con `gemini: {tts_voice: …}`.
    Codespaces si ferma dopo 30 minuti senza tua attività e interrompe anche i comandi: alza il
    limite in GitHub → *Settings* → *Codespaces* → *Default idle timeout* (fino a 240 minuti).
    Se il run si interrompe, rilancia lo stesso comando: riparte dallo step in cui si era fermato

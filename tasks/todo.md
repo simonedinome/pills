@@ -41,13 +41,18 @@ Details, acceptance criteria and rationale: `tasks/plan.md`.
 - [x] T21 Blur apply in render (S)
 - [x] T22 Leak check + timing (M)
 
-- [ ] Checkpoint C
+- [x] Checkpoint C
 
 ## Phase 6: dub
-- [ ] T23 Translation (S)
-- [ ] T24 TTS Azure (S)
-- [ ] T25 TTS ElevenLabs + Gemini (M)
-- [ ] T26 Timing planner (S)
-- [ ] T27 Render EN (M)
+- [x] T23 Translation (S)
+- [x] T24 TTS Azure (S)
+- [x] T25 TTS ElevenLabs + Gemini (M)
+- [x] T26 Timing planner (S)
+- [x] T27 Render EN (M)
 
 - [ ] Checkpoint D (project done)
+
+## Deferred
+- [ ] Blur: parallel OCR across cores (≈1 s/frame per core today), then measure on Codespaces 8-core
+- [ ] TTS providers Azure and ElevenLabs (need keys and network access)
+- [ ] Checkpoint D live on a full webinar (user, on Codespaces)
