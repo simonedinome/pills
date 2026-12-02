@@ -79,6 +79,7 @@ def add_text(
     width: int,
     height: int,
     duration: float,
+    motion_fps: float = 10.0,
 ) -> list[ManifestItem]:
     """Find `query` in the saved OCR and add `manual_text` items wherever it appears."""
 
@@ -92,7 +93,8 @@ def add_text(
                 box = sub_box(line.box, line.text, Span(MANUAL_CATEGORY, *span))
                 detections.append(Detection(f.t, MANUAL_CATEGORY, query, box))
     items = track(detections, [f.t for f in frames], pad_seconds=pad_seconds,
-                  pad_pixels=pad_pixels, width=width, height=height, duration=duration)  # fmt: skip
+                  pad_pixels=pad_pixels, width=width, height=height, duration=duration,
+                  motion_fps=motion_fps)  # fmt: skip
     added = []
     for item in items:
         new = item.model_copy(update={"id": manifest.new_id(), "origin": "manual_text"})

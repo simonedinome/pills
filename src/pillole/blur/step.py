@@ -50,6 +50,7 @@ def run(ctx: StepContext) -> StepResult:
         detections, [f.t for f in frames],
         pad_seconds=blur.pad_seconds, pad_pixels=blur.pad_pixels,
         width=source.width, height=source.height, duration=source.duration,
+        motion_fps=blur.motion_fps,
     )  # fmt: skip
     old = Manifest.load(ws.blur_manifest) if ws.blur_manifest.exists() else None
     manifest = merge(old, items)

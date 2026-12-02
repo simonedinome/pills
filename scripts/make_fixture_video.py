@@ -224,18 +224,25 @@ class Scene:
         x1, y1, x2, y2 = lay.px(700), lay.px(380), lay.px(1240), lay.px(690)
         cv2.rectangle(img, (x1, y1), (x2, y2), (255, 255, 255), -1)
         cv2.rectangle(img, (x1, y1), (x2, y2), (120, 60, 20), 2)
-        lines = [
-            ("p_name", "Ospite: Mario Rossi", "person_name", False),
-            ("p_email", "mario.rossi@example.com", "email", False),
-            ("p_phone", "Tel. +39 347 123 4567", "phone", False),
-            ("p_card", "Carta 4111 1111 1111 1111", "card_number", False),
-            ("p_rewards", "Member ID 6006637805278959", "rewards_number", False),
-            ("p_address", "Via Roma 12, 20121 Milano", "address", False),
+        lines = [  # (key, label drawn before the value, value, category)
+            ("p_name", "Ospite:", "Mario Rossi", "person_name"),
+            ("p_email", "", "mario.rossi@example.com", "email"),
+            ("p_phone", "Tel.", "+39 347 123 4567", "phone"),
+            ("p_card", "Carta", "4111 1111 1111 1111", "card_number"),
+            ("p_rewards", "Member ID", "6006637805278959", "rewards_number"),
+            ("p_address", "", "Via Roma 12, 20121 Milano", "address"),
         ]
         out = []
-        for i, (key, text, cat, keep) in enumerate(lines):
-            box = _put(img, text, x1 + lay.px(20), y1 + lay.px(45) + i * lay.px(44), 0.6 * lay.s)
-            out.append((self._item(key, text, cat, keep), box))
+        scale = 0.6 * lay.s
+        space = cv2.getTextSize(" ", FONT, scale, 1)[0][0]
+        for i, (key, label, value, cat) in enumerate(lines):
+            x, y = x1 + lay.px(20), y1 + lay.px(45) + i * lay.px(44)
+            if label:
+                lbox = _put(img, label, x, y, scale)
+                out.append((self._item(f"{key}_label", label, "ui", True), lbox))
+                x = lbox[2] + space
+            box = _put(img, value, x, y, scale)
+            out.append((self._item(key, value, cat, False), box))
         return out, (x1, y1, x2, y2)
 
     def _render_dashboard(self, img: np.ndarray) -> list[tuple[Item, tuple[int, ...]]]:

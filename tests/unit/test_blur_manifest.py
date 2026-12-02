@@ -16,7 +16,7 @@ def test_static_item_spans_until_the_next_analysed_frame() -> None:
     items = track([_det(0.0, 100), _det(30.0, 100)], times, **KW)
     assert len(items) == 1
     item = items[0]
-    assert (item.start, item.end) == (0.0, 45.5)  # seen at 0 and 30, gone at 45 (+0.5 pad)
+    assert (item.start, item.end) == (0.0, 45.0)  # seen at 0 and 30, gone at the frame at 45
     assert item.track[0].box == (94, 94, 306, 126)  # padded by 6 px
     assert item.origin == "auto" and item.enabled
 
@@ -84,3 +84,16 @@ def test_merge_keeps_manual_decisions_and_never_reuses_ids(tmp_path: Path) -> No
     assert by_id["B0005"].text == "Paolo Verdi"  # new item: fresh ID, 3 is not reused
     assert again.next_id == 6
     assert sum(i.text == "Luca Bianchi" for i in again.items) == 1
+
+
+def test_padding_stops_at_screen_changes() -> None:
+    # static before and after: appeared within one decode step of 20.0, gone at 30.0
+    items = track([_det(20.0, 100)], [10.0, 20.0, 30.0], **KW)
+    assert (items[0].start, items[0].end) == (19.9, 30.0)
+    # in motion: one more analysed frame on each side (OCR misses lines at the viewport edge)
+    times = [10.0, 10.1, 10.2, 10.3, 10.4, 10.5, 20.0]
+    items = track([_det(10.2, 100), _det(10.3, 100)], times, **KW)
+    assert (items[0].start, items[0].end) == (10.0, 10.5)
+    # first analysed frame of the video: the full pad applies before it
+    lone = track([_det(0.4, 100)], [0.4, 9.0], **KW)
+    assert (lone[0].start, lone[0].end) == (0.0, 9.0)

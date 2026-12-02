@@ -5,10 +5,12 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from pillole.blur.manifest import Manifest
 from pillole.core.probe import SourceInfo
-from pillole.core.steps import StepContext, StepNotImplemented, StepResult
+from pillole.core.steps import StepContext, StepFailed, StepNotImplemented, StepResult
+from pillole.render.blur_apply import make_filter
 from pillole.render.cut import plan_cuts
-from pillole.render.encode import render_clip
+from pillole.render.encode import even, render_clip
 from pillole.render.export import MetadataRow, write_metadata
 from pillole.render.naming import OUTPUT_NAME, output_name
 from pillole.segment.model import Segments
@@ -27,13 +29,21 @@ def output_dir(ctx: StepContext) -> Path:
 
 def run(ctx: StepContext) -> StepResult:
     settings, ws = ctx.settings, ctx.workspace
-    if settings.blur.enabled:
-        raise StepNotImplemented("render (blur)")  # blur application arrives with T21
     if "en" in settings.languages:
         raise StepNotImplemented("render (en)")  # EN audio and freeze frames arrive with T27
     source = SourceInfo.load(ws.source)
     segments = Segments.load(ws.segments)
     cuts = plan_cuts(segments, Transcript.load(ws.transcript), source.duration, settings.render)
+    frame_filter = None
+    if settings.blur.enabled:
+        if not ws.blur_manifest.exists():
+            raise StepFailed(
+                "render", "blur attivo ma manca blur/manifest.json: esegui blur detect."
+            )
+        frame_filter = make_filter(
+            Manifest.load(ws.blur_manifest), settings.blur.style, settings.blur.motion_fps,
+            (source.width, source.height), (even(source.width), even(source.height)),
+        )  # fmt: skip
     out = output_dir(ctx)
     out.mkdir(parents=True, exist_ok=True)
     only_pillola, only_lang = ctx.extra.get("only_pillola"), ctx.extra.get("only_lang")
@@ -57,6 +67,7 @@ def run(ctx: StepContext) -> StepResult:
                     Path(source.path), cut.start, cut.end, path,
                     fps=source.fps, width=source.width, height=source.height,
                     settings=settings.render, has_audio=source.audio_codec is not None,
+                    frame_filter=frame_filter,
                 )  # fmt: skip
             if not path.exists():
                 continue

@@ -31,7 +31,9 @@ i nomi degli hotel e i prezzi.
    conserva in `blur/classify_cache.json`. Si inviano solo testo, mai l'immagine. (Una chiamata per frame
    costerebbe centinaia di chiamate per webinar.)
 5. **Tracking:** la stessa stringa in posizioni vicine su frame consecutivi diventa un unico elemento con un intervallo
-   temporale. L'intervallo si estende di `pad_seconds` e il riquadro di `pad_pixels`.
+   temporale. L'intervallo si estende di `pad_seconds` e il riquadro di `pad_pixels`; l'estensione non supera mai
+   i frame analizzati vicini, dove lo schermo è cambiato (altrimenti il riquadro coprirebbe per mezzo secondo
+   la schermata precedente o successiva, compresi hotel e prezzi).
 
 ## Artefatto: `blur/manifest.json`
 ```json
@@ -76,7 +78,9 @@ L'applicazione al video è a carico del modulo `render`, a partire dal manifest.
 
 ## Success criteria
 1. Sul video sintetico: il leak check sulle pillole renderizzate trova 0 dati personali, anche durante lo scroll.
-2. Sul video sintetico: nome del relatore, nomi hotel e prezzi non vengono mai oscurati.
+2. Sul video sintetico: nome del relatore, nomi hotel e prezzi non vengono mai oscurati, salvo al massimo un frame
+   (1/`motion_fps`) a ridosso di un cambio di schermata: il riquadro parte con un passo di anticipo per non lasciar
+   trapelare il primo frame di un popup.
 3. `remove`, `add`, `restore` si riflettono al render successivo; un nuovo `detect` non annulla le decisioni manuali.
 4. Con `blur.enabled: false` o `--no-blur`, nessun frame viene analizzato e nessuna chiamata LLM viene fatta.
 5. Sul primo webinar reale, tempo di `blur detect` misurato e registrato in `state.json` (obiettivo indicativo:

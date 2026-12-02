@@ -54,6 +54,7 @@ class BlurReview:
             self.manifest, list(read_cache(self.ws.blur_ocr)), text, start=start, end=end,
             pad_seconds=blur.pad_seconds, pad_pixels=blur.pad_pixels,
             width=source.width, height=source.height, duration=source.duration,
+            motion_fps=blur.motion_fps,
         )  # fmt: skip
         if not added:
             raise BlurError("Testo non trovato nel testo letto a schermo (OCR).")
