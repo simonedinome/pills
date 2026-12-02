@@ -61,6 +61,12 @@ SENTENCES = [
 ]
 
 
+def _booking(i: int, rng: random.Random) -> str:
+    """The three booking formats seen in the real system: 1-2026-<11>, <11> or <9> digits."""
+    digits = "".join(str(rng.randint(0, 9)) for _ in range(11))
+    return [f"1-2026-{digits}", digits, digits[:9]][i % 3]
+
+
 @dataclass
 class Item:
     id: str
@@ -105,7 +111,7 @@ class Scene:
         for i, (name, email) in enumerate(GUESTS):
             self.rows.append({
                 "name": name, "email": email,
-                "booking": f"BK-2026-{rng.randint(10000, 99999)}",
+                "booking": _booking(i, rng),
                 "hotel": HOTELS[i % len(HOTELS)],
                 "price": f"EUR {rng.randint(89, 420)},00",
             })  # fmt: skip
@@ -223,7 +229,7 @@ class Scene:
             ("p_email", "mario.rossi@example.com", "email", False),
             ("p_phone", "Tel. +39 347 123 4567", "phone", False),
             ("p_card", "Carta 4111 1111 1111 1111", "card_number", False),
-            ("p_rewards", "Rewards RW-55012345", "rewards_number", False),
+            ("p_rewards", "Member ID 6006637805278959", "rewards_number", False),
             ("p_address", "Via Roma 12, 20121 Milano", "address", False),
         ]
         out = []

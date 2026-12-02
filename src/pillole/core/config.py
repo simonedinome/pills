@@ -102,6 +102,7 @@ class BlurSettings(_Section):
     categories: list[PiiCategory] = Field(default_factory=_all_categories)
     keep_visible: KeepVisibleSettings = Field(default_factory=KeepVisibleSettings)
     style: Literal["solid", "gaussian", "pixelate"] = "solid"
+    ocr_engine: Literal["rapidocr"] = "rapidocr"
     sample_fps: float = Field(2, gt=0)
     motion_fps: float = Field(10, gt=0)
     pad_seconds: float = Field(0.5, ge=0)
