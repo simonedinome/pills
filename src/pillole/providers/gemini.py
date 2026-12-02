@@ -29,6 +29,8 @@ from pillole.transcribe.audio import audio_duration, slice_audio
 
 log = logging.getLogger(__name__)
 
+# `audio_transcription_config` is rejected by the v1 endpoint ("Unknown name"); v1beta has it.
+API_VERSION = "v1beta"
 CHUNK_SECONDS = 600.0
 OVERLAP_SECONDS = 5.0
 SEAM_TOLERANCE = 0.3
@@ -52,7 +54,10 @@ class GeminiTranscriber:
 
     def __init__(self, settings: Settings, secrets: Secrets, client: Any | None = None) -> None:
         self._model = settings.gemini.stt_model
-        self._client: Any = client or genai.Client(api_key=secrets.require("gemini_api_key"))
+        self._client: Any = client or genai.Client(
+            api_key=secrets.require("gemini_api_key"),
+            http_options=types.HttpOptions(api_version=API_VERSION),
+        )
 
     def transcribe(self, audio: Path, language: str) -> Transcription:
         duration = audio_duration(audio)

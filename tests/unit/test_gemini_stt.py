@@ -191,3 +191,18 @@ def test_permanent_and_exhausted_errors(tmp_path: Path, monkeypatch: pytest.Monk
     with pytest.raises(StepFailed, match="4 tentativi"):
         GeminiTranscriber(Settings.load(), Secrets(_env_file=None), client).transcribe(audio, "it")
     assert len(client.deleted) == 4  # every uploaded file is cleaned up, even on failure
+
+
+def test_real_client_targets_v1beta(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live run (2026-12-02): v1 rejects `audioTranscriptionConfig` with HTTP 400."""
+    captured: dict[str, Any] = {}
+
+    def fake_client(**kwargs: Any) -> object:
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(gemini.genai, "Client", fake_client)
+    monkeypatch.setenv("PILLOLE_GEMINI_API_KEY", "k")
+    GeminiTranscriber(Settings.load(), Secrets(_env_file=None))
+    assert captured["http_options"].api_version == "v1beta"
+    assert captured["api_key"] == "k"
