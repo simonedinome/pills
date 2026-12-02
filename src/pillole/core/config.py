@@ -23,6 +23,7 @@ PiiCategory = Literal[
     "person_name", "email", "booking_number", "rewards_number", "address", "phone", "card_number"
 ]
 Language = Literal["it", "en"]
+SegmentType = Literal["intro", "qa", "tutorial", "concetti", "altro"]
 
 _SECRET_KEY = re.compile(r"(^|_)(api_?key|key|secret|token|password)($|_)", re.IGNORECASE)
 _yaml_data: ContextVar[dict[str, Any]] = ContextVar("_yaml_data", default={})  # noqa: B039
@@ -58,14 +59,18 @@ class GeminiSettings(_Section):
     stt_model: str = "gemini-3.5-transcribe"
     tts_model: str = "gemini-3.8-flash-tts"
     tts_voice: str = ""
-    llm_model: str = ""
+    llm_model: str = "gemini-3.8-flash"
+
+
+def _default_include_types() -> list[SegmentType]:
+    return ["tutorial", "concetti"]
 
 
 class SegmentSettings(_Section):
     min_seconds: float = Field(60, gt=0)
     target_max_seconds: float = Field(360, gt=0)
     hard_max_seconds: float = Field(900, gt=0)
-    include_types: list[str] = Field(default_factory=lambda: ["content"])
+    include_types: list[SegmentType] = Field(default_factory=_default_include_types, min_length=1)
 
     @model_validator(mode="after")
     def _ordered(self) -> SegmentSettings:

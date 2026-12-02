@@ -1,4 +1,4 @@
-"""Gemini providers.
+"""Gemini providers: speech-to-text and text LLM, both on the v1beta API.
 
 STT calls `generate_content` on a transcribe model with
 `AudioTranscriptionConfig(word_timestamp=True)`; field names come from the official
@@ -22,7 +22,7 @@ from google.genai import errors as genai_errors
 from google.genai import types
 
 from pillole.core.config import Secrets, Settings
-from pillole.core.protocols import Transcription, Word
+from pillole.core.protocols import LlmResponse, Transcription, Word
 from pillole.core.registry import register
 from pillole.core.retry import ProviderError, TransientError, retry
 from pillole.transcribe.audio import audio_duration, slice_audio
@@ -35,10 +35,65 @@ CHUNK_SECONDS = 600.0
 OVERLAP_SECONDS = 5.0
 SEAM_TOLERANCE = 0.3
 DUPLICATE_WINDOW = 0.3
-# List-price estimate for cost tracking only; verify against current Gemini pricing.
+# List-price estimates for cost tracking only; verify against current Gemini pricing.
 ESTIMATED_USD_PER_AUDIO_HOUR = 0.50
+ESTIMATED_USD_PER_M_INPUT_TOKENS = 0.30
+ESTIMATED_USD_PER_M_OUTPUT_TOKENS = 2.50
+LLM_TEMPERATURE = 0.2
 
 _OFFSET = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*s?\s*$")
+
+
+def make_client(secrets: Secrets) -> Any:
+    return genai.Client(
+        api_key=secrets.require("gemini_api_key"),
+        http_options=types.HttpOptions(api_version=API_VERSION),
+    )
+
+
+@register("llm", "gemini")
+class GeminiLlm:
+    """Text generation; with `json_schema` the model must answer with matching JSON."""
+
+    name = "gemini"
+
+    def __init__(self, settings: Settings, secrets: Secrets, client: Any | None = None) -> None:
+        self._model = settings.gemini.llm_model
+        self._client: Any = client or make_client(secrets)
+
+    def complete(
+        self, prompt: str, *, system: str | None = None, json_schema: dict[str, Any] | None = None
+    ) -> LlmResponse:
+        config = types.GenerateContentConfig(
+            system_instruction=system,
+            temperature=LLM_TEMPERATURE,
+            response_mime_type="application/json" if json_schema else None,
+            response_json_schema=json_schema,
+        )
+
+        def call() -> LlmResponse:
+            try:
+                response = self._client.models.generate_content(
+                    model=self._model, contents=prompt, config=config
+                )
+            except genai_errors.APIError as exc:
+                raise _classify(exc) from exc
+            usage = response.usage_metadata
+            tokens_in = (usage.prompt_token_count or 0) if usage else 0
+            tokens_out = (
+                (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)
+                if usage
+                else 0
+            )
+            return LlmResponse(
+                text=response.text or "",
+                input_tokens=tokens_in,
+                output_tokens=tokens_out,
+                cost_usd=tokens_in / 1e6 * ESTIMATED_USD_PER_M_INPUT_TOKENS
+                + tokens_out / 1e6 * ESTIMATED_USD_PER_M_OUTPUT_TOKENS,
+            )
+
+        return retry(call, step=f"llm/{self.name}")
 
 
 @dataclass(frozen=True)
@@ -54,10 +109,7 @@ class GeminiTranscriber:
 
     def __init__(self, settings: Settings, secrets: Secrets, client: Any | None = None) -> None:
         self._model = settings.gemini.stt_model
-        self._client: Any = client or genai.Client(
-            api_key=secrets.require("gemini_api_key"),
-            http_options=types.HttpOptions(api_version=API_VERSION),
-        )
+        self._client: Any = client or make_client(secrets)
 
     def transcribe(self, audio: Path, language: str) -> Transcription:
         duration = audio_duration(audio)
