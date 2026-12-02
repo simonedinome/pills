@@ -34,12 +34,12 @@ Details, acceptance criteria and rationale: `tasks/plan.md`.
 - [x] Checkpoint B
 
 ## Phase 5: blur
-- [ ] T17 Sampler + OCR + cache (M)
-- [ ] T18 Detectors (M)
-- [ ] T19 Tracking + manifest + rerun merge (M)
-- [ ] T20 Review CLI + report (M)
-- [ ] T21 Blur apply in render (S)
-- [ ] T22 Leak check + timing (M)
+- [x] T17 Sampler + OCR + cache (M)
+- [x] T18 Detectors (M)
+- [x] T19 Tracking + manifest + rerun merge (M)
+- [x] T20 Review CLI + report (M)
+- [x] T21 Blur apply in render (S)
+- [x] T22 Leak check + timing (M)
 
 - [ ] Checkpoint C
 

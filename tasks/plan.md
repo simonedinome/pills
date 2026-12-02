@@ -35,6 +35,16 @@ Each one needs an OK through plan approval, because several touch "ask first" it
 13. **Segment** (verified live on 2026-12-02): Gemini `gemini-3.8-flash` with JSON-schema output, then deterministic validation and up to 2 repair rounds. On the 1:48 clip it found `altro` (0.5 s opening fragment) and one `tutorial` of 106 s, with sensible IT/EN titles, in about 27 s for about $0.01 (estimate).
 14. **Render** decodes with ffmpeg at constant fps instead of PyAV (one less dependency, VFR-safe). Pads are 0.2 s / 0.4 s and are clamped to neighbouring speech. Checkpoint B passed offline. On the live clip it produced one 106.2 s 720p IT pill with metadata, in about 20 s of render time.
 15. **Run flags persist per webinar:** `--no-blur`, `--langs` and `--category` given to `pillole run` are saved in `state.json` and reapplied by `status`, `render` and the step commands. A flag given to a later command wins.
+16. **Blur** (Phase 5):
+    - **OCR engine:** RapidOCR 3.10 on ONNX, with the models bundled in the wheel.
+    - **Classification:** each distinct line goes to the LLM once, in batches of 150, with a cache.
+    - **Padding:** bounded by the neighbouring analysed frames, so boxes never spill into the previous or next screen.
+    - **Live run on the user's clip** (2026-12-02):
+      - 50 frames analysed; 2 people's names found in an Outlook notification and blurred; leak check clean.
+      - Timings on 4 cores: `blur_detect` 2:39 and `blur_check` 2:30, for 1:48 of video.
+      - That is about 1.5× the video duration per pass, over the ≤ 1× target, because each frame is dense with text (~3 s of OCR per frame).
+      - On 8-core Codespaces it is still to be measured. If it is too slow, OCR only the changed tiles.
+17. **`--blur/--no-blur`:** a saved `--no-blur` can be undone with `--blur`.
 12. **Pause splits** (approved 2026-12-02 after the live run): a pause > 0.8 s splits a sentence only if both pieces last ≥ 1.5 s; shorter fragments merge into the neighbour. Punctuation breaks always apply. On the live clip this took 20 sentences down to 16 and removed one-word sentences such as "e". SPEC-transcribe is updated to match.
 
 ## Architecture decisions
@@ -114,6 +124,7 @@ After Checkpoint A: T8–T10 can run in parallel. T14 (fixture) can run in paral
 | Freeze frames in the EN version drift subtitles/metadata timings | Low | A single time map from render, unit-tested |
 
 ## Open questions (need answers before the listed task)
+0. Blur formats, phone/card and faces: **resolved** 2026-12-02 (see SPEC-blur, "Decisioni").
 1. ~~Before T18: PII text to Gemini~~ **Resolved:** allowed under the user's data-processing agreement; Gemini stays the default classifier.
 2. **Before T18:** what are the booking and rewards number formats (examples or regex)?
 3. **Before T18:** do phone and card stay on by default?

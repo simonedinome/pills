@@ -45,10 +45,10 @@ class RapidOcrEngine:
 
     def read(self, image: np.ndarray) -> list[OcrLine]:
         if self._engine is None:
-            logging.getLogger("RapidOCR").setLevel(logging.ERROR)
             from rapidocr import RapidOCR
 
             self._engine = RapidOCR()
+            logging.getLogger("RapidOCR").setLevel(logging.ERROR)  # RapidOCR() resets it to INFO
         result = self._engine(image)
         if result.boxes is None:
             return []
