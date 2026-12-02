@@ -162,3 +162,47 @@ def test_dag_errors() -> None:
         topo_order([StepDef("x", noop, ("y",)), StepDef("y", noop, ("x",))])
     with pytest.raises(DagError, match="sconosciuta"):
         topo_order([StepDef("x", noop, ("ghost",))])
+
+
+def test_running_record_is_alive_only_while_its_process_exists() -> None:
+    import os
+    import socket
+    import subprocess
+    import sys
+
+    from pillole.core.state import StepRecord
+
+    host = socket.gethostname()
+    assert StepRecord(status="running", pid=os.getpid(), host=host).alive()
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    assert not StepRecord(status="running", pid=dead.pid, host=host).alive()
+    assert not StepRecord(status="running", pid=os.getpid(), host="other-machine").alive()
+    assert not StepRecord(status="running").alive()  # state.json from before this field
+    assert not StepRecord(status="done", pid=os.getpid(), host=host).alive()
+
+
+def test_pid_and_host_are_cleared_when_steps_end(tmp_path: Path) -> None:
+    g = Graph(tmp_path)
+    g.fail = {"c"}
+    with pytest.raises(StepFailed):
+        g.runner().run()
+    state = State.load(g.ws.state)
+    assert all(r.pid is None and r.host is None for r in state.steps.values())
+
+
+def test_step_records_its_process_while_running(tmp_path: Path) -> None:
+    import os
+
+    g = Graph(tmp_path)
+    seen: list[int | None] = []
+    runner = g.runner()
+    original = runner._steps[0].run
+
+    def spy(ctx: StepContext) -> StepResult | None:
+        seen.append(State.load(g.ws.state).steps["a"].pid)
+        return original(ctx)
+
+    runner._steps[0] = replace(runner._steps[0], run=spy)
+    runner.run()
+    assert seen == [os.getpid()]

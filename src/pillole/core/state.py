@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import socket
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -25,6 +27,20 @@ class StepRecord(BaseModel):
     duration_seconds: float | None = None
     cost_usd: float = 0.0
     error: str | None = None
+    pid: int | None = None  # process running the step, while status is "running"
+    host: str | None = None
+
+    def alive(self) -> bool:
+        """True if the step is running now: status "running" and its process still exists here."""
+        if self.status != "running" or self.pid is None or self.host != socket.gethostname():
+            return False
+        try:
+            os.kill(self.pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True  # exists, owned by another user
+        return True
 
 
 class State(Artifact):

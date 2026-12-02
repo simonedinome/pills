@@ -11,6 +11,7 @@ import typer
 from pillole.blur.commands import BlurError, BlurReview
 from pillole.core.artifacts import ArtifactError
 from pillole.core.config import ConfigError, Settings
+from pillole.core.state import utcnow
 from pillole.core.steps import DagError, StepFailed
 from pillole.core.timeparse import TimeFormatError, format_duration, parse_time
 from pillole.core.workspace import WorkspaceError
@@ -178,16 +179,26 @@ def status(webinar_id: IdArg, config: ConfigOpt = None) -> None:
         _fail(str(exc))
     typer.echo(f"{'STEP':<12} {'STATO':<22} {'DURATA':>8} {'COSTO':>9}")
     total = 0.0
+    in_progress = False
     for v in views:
-        label = STATUS_LABELS[v.record.status] + (" (da rifare)" if v.stale else "")
-        total += v.record.cost_usd
+        rec = v.record
+        duration = rec.duration_seconds
+        if rec.alive():
+            in_progress, label = True, "in corso"
+            if rec.started_at is not None:
+                duration = (utcnow() - rec.started_at).total_seconds()
+        else:
+            label = STATUS_LABELS[rec.status] + (" (da rifare)" if v.stale else "")
+        total += rec.cost_usd
         typer.echo(
-            f"{v.name:<12} {label:<22} {format_duration(v.record.duration_seconds):>8} "
-            f"{'$' + format(v.record.cost_usd, '.2f'):>9}"
+            f"{v.name:<12} {label:<22} {format_duration(duration):>8} "
+            f"{'$' + format(rec.cost_usd, '.2f'):>9}"
         )
         if v.record.status == "failed" and v.record.error:
             typer.echo(f"{'':<12} ↳ {v.record.error}")
     typer.echo(f"{'TOTALE':<12} {'':<22} {'':>8} {'$' + format(total, '.2f'):>9}")
+    if in_progress:
+        typer.echo("Elaborazione in corso: rilancia `pillole status` più tardi.")
 
 
 @app.command()

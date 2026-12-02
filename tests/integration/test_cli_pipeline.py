@@ -142,3 +142,28 @@ def test_blur_flag_overrides_a_saved_no_blur(sample_video: Path) -> None:
     state = State.load(Path("work/w3/state.json"))
     assert state.cli_overrides["blur"] == {"enabled": True}
     assert state.cli_overrides["languages"] == ["it"]  # untouched flags stay saved
+
+
+def test_status_tells_running_from_interrupted(sample_video: Path) -> None:
+    import os
+    import socket
+
+    from pillole.core.state import utcnow
+
+    runner.invoke(app, ["run", str(sample_video), "--webinar-id", "w4"])
+    path = Path("work/w4/state.json")
+    state = State.load(path)
+    rec = state.steps["dub"]
+    rec.status, rec.pid, rec.host, rec.started_at = (
+        "running",
+        os.getpid(),
+        socket.gethostname(),
+        utcnow(),
+    )
+    state.save(path)
+    live = runner.invoke(app, ["status", "w4"]).output
+    assert "in corso" in live and "Elaborazione in corso" in live
+    rec.pid = 2**22 + 12345  # no such process
+    state.save(path)
+    dead = runner.invoke(app, ["status", "w4"]).output
+    assert "interrotto" in dead and "Elaborazione in corso" not in dead

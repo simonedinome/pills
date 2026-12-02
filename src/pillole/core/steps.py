@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import socket
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -218,16 +220,17 @@ class Runner:
     def _execute(self, step: StepDef, rec: StepRecord, fp: str) -> None:
         rec.status, rec.error, rec.fingerprint = "running", None, None
         rec.started_at, rec.finished_at, rec.duration_seconds = utcnow(), None, None
+        rec.pid, rec.host = os.getpid(), socket.gethostname()
         self._save()
         start = time.monotonic()
         try:
             result = step.run(self._ctx) or StepResult()
         except StepNotImplemented:
-            rec.status, rec.started_at = "pending", None
+            rec.status, rec.started_at, rec.pid, rec.host = "pending", None, None, None
             self._save()
             raise
         except Exception as exc:
-            rec.status, rec.error = "failed", str(exc)
+            rec.status, rec.error, rec.pid, rec.host = "failed", str(exc), None, None
             rec.finished_at, rec.duration_seconds = utcnow(), time.monotonic() - start
             self._save()
             if isinstance(exc, StepFailed):
@@ -238,7 +241,7 @@ class Runner:
         self._finish(rec, "done", fp)
 
     def _finish(self, rec: StepRecord, status: Literal["done", "skipped"], fp: str) -> None:
-        rec.status = status
+        rec.status, rec.pid, rec.host = status, None, None
         rec.fingerprint = fp
         rec.finished_at = utcnow()
         self._save()
