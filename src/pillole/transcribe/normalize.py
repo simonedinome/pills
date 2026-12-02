@@ -8,6 +8,7 @@ from pillole.core.protocols import Transcription, Word
 from pillole.transcribe.model import Sentence, Transcript, TranscriptWord
 
 PAUSE_SECONDS = 0.8
+MIN_PAUSE_PIECE_SECONDS = 1.5
 MAX_SENTENCE_SECONDS = 30.0
 
 _SENTENCE_END = re.compile(r"[.!?…]+[\"'»”’)\]]*$")
@@ -42,8 +43,13 @@ def _ends_sentence(text: str) -> bool:
 
 
 def split_sentences(words: list[Word], pause: float = PAUSE_SECONDS) -> list[list[int]]:
-    """Group word indices into sentences: break after end punctuation or on a pause > `pause`."""
+    """Group word indices into sentences.
+
+    Break after end punctuation, or on a pause > `pause` when both resulting pieces last at
+    least MIN_PAUSE_PIECE_SECONDS; shorter pause fragments ("e") merge into their neighbour.
+    """
     groups: list[list[int]] = []
+    by_pause: list[bool] = []  # by_pause[k]: groups[k] and groups[k + 1] were split on a pause
     current: list[int] = []
     for i, w in enumerate(words):
         current.append(i)
@@ -51,10 +57,32 @@ def split_sentences(words: list[Word], pause: float = PAUSE_SECONDS) -> list[lis
         if nxt is None or _ends_sentence(w.text) or nxt.start - w.end > pause:
             groups.append(current)
             current = []
+            if nxt is not None:
+                by_pause.append(not _ends_sentence(w.text))
+    groups = _merge_short_pause_pieces(words, groups, by_pause)
     result: list[list[int]] = []
     for group in groups:
         result.extend(_split_long(words, group))
     return result
+
+
+def _merge_short_pause_pieces(
+    words: list[Word], groups: list[list[int]], by_pause: list[bool]
+) -> list[list[int]]:
+    def span(group: list[int]) -> float:
+        return words[group[-1]].end - words[group[0]].start
+
+    merged = True
+    while merged:
+        merged = False
+        for k, is_pause in enumerate(by_pause):
+            short = min(span(groups[k]), span(groups[k + 1])) < MIN_PAUSE_PIECE_SECONDS
+            if is_pause and short:
+                groups[k : k + 2] = [groups[k] + groups[k + 1]]
+                del by_pause[k]
+                merged = True
+                break
+    return groups
 
 
 def _split_long(words: list[Word], group: list[int]) -> list[list[int]]:

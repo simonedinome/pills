@@ -8,7 +8,9 @@ normalizzata in un unico formato indipendente dal provider.
 1. `ffmpeg` estrae l'audio come FLAC mono 16 kHz (`work/<id>/audio.flac`).
 2. Il provider configurato trascrive con lingua `it`.
 3. `normalize` converte la risposta nel formato comune e costruisce le frasi dalla punteggiatura,
-   spezzando anche sulle pause > 0,8 s.
+   spezzando anche sulle pause > 0,8 s, ma solo se entrambi i pezzi durano almeno 1,5 s: i frammenti
+   più corti (es. «e» isolata da un'esitazione) si uniscono alla frase vicina. Una frase oltre 30 s
+   si spezza sulla pausa più lunga al suo interno.
 
 ## Provider
 | Provider | Endpoint | Vincoli noti | Note |

@@ -37,12 +37,28 @@ def test_sentences_from_punctuation() -> None:
     assert (s0.start, s0.end, s0.word_ids) == (1.2, 2.31, [0, 1, 2])
 
 
-def test_sentences_break_on_long_pause_only() -> None:
+def test_sentences_break_on_long_pause_when_both_pieces_are_long() -> None:
     t = build_transcript(
         _raw([("apriamo", 0.0, 0.5), ("il", 0.6, 0.7), ("menu", 0.75, 1.0),
-              ("poi", 1.85, 2.0), ("clicchiamo", 2.1, 2.6), ("qui", 2.65, 2.9), ("e", 3.5, 3.6)])
+              ("principale", 1.1, 1.6), ("poi", 2.5, 2.7), ("clicchiamo", 2.8, 3.3),
+              ("qui", 3.35, 3.6), ("sotto", 3.7, 4.1)])
     )  # fmt: skip
-    assert _texts(t) == ["apriamo il menu", "poi clicchiamo qui e"]
+    assert _texts(t) == ["apriamo il menu principale", "poi clicchiamo qui sotto"]
+
+
+def test_short_pause_fragments_merge_into_neighbours() -> None:
+    """Live Gemini run: hesitation pauses produced a sentence made of just "e"."""
+    t = build_transcript(
+        _raw([("troveremo", 19.2, 19.8), ("la", 19.9, 20.0), ("voce", 20.1, 20.5),
+              ("Reports", 20.6, 21.3), ("e", 22.4, 22.8),
+              ("schiacciando", 23.6, 24.3), ("su", 24.4, 24.5), ("Reports", 24.6, 25.4)])
+    )  # fmt: skip
+    assert _texts(t) == ["troveremo la voce Reports e", "schiacciando su Reports"]
+
+
+def test_punctuation_breaks_are_kept_even_when_short() -> None:
+    t = build_transcript(_raw([("Sì.", 0.0, 0.3), ("Allora", 2.0, 2.4), ("vediamo.", 2.5, 3.0)]))
+    assert _texts(t) == ["Sì.", "Allora vediamo."]
 
 
 def test_abbreviations_and_closing_quotes() -> None:
