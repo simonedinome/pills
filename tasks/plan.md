@@ -32,6 +32,7 @@ Each one needs an OK through plan approval, because several touch "ask first" it
 9. **Gemini STT** (verified live on 2026-12-02 on a 1:48 Italian clip: 210 words, transcribed through to the end, invariants OK, about 6 s per chunk). The client must target the **`v1beta`** API, because `v1` rejects `audioTranscriptionConfig` with HTTP 400. Word timestamps come back at 0.1 s resolution. It uses chunks of 10 min with 5 s overlap. Word timestamps are documented as experimental, limited to 30 min per file and possibly less accurate. A chunk whose last word ends more than 60 s before the chunk end logs a possible-truncation warning.
 10. **STT costs** in `state.json` are per-hour list-price *estimates* (constants in each provider), not billed amounts.
 11. **Sentences** are also split when longer than 30 s, at their largest pause, so that cuts and dub timing never depend on one huge unpunctuated sentence.
+13. **Segment** (verified live on 2026-12-02): Gemini `gemini-3.8-flash` with JSON-schema output, then deterministic validation and up to 2 repair rounds. On the 1:48 clip it found `altro` (0.5 s opening fragment) and one `tutorial` of 106 s, with sensible IT/EN titles, in about 27 s for about $0.01 (estimate).
 12. **Pause splits** (approved 2026-12-02 after the live run): a pause > 0.8 s splits a sentence only if both pieces last ≥ 1.5 s; shorter fragments merge into the neighbour. Punctuation breaks always apply. On the live clip this took 20 sentences down to 16 and removed one-word sentences such as "e". SPEC-transcribe is updated to match.
 
 ## Architecture decisions
@@ -116,7 +117,7 @@ After Checkpoint A: T8–T10 can run in parallel. T14 (fixture) can run in paral
 3. **Before T18:** do phone and card stay on by default?
 4. **V1 scope:** should faces in participant thumbnails be blurred? The default is no (text only).
 5. **Before T13:** which metadata fields does WH Learning Lab require for import?
-6. **Before T11:** what is the segment `type` taxonomy for `include_types`?
+6. ~~Before T11: segment taxonomy~~ **Resolved:** `intro`, `qa`, `tutorial`, `concetti`, `altro`; only `tutorial` and `concetti` are exported (SPEC-segment).
 
 ## Verification (end-to-end)
 1. `uv sync && uv run pytest`: offline suite incl. an integration test that generates the fixture video and runs `pillole run` with fake providers, then asserts the outputs, metadata, ground-truth leak check and resume-after-kill.

@@ -20,11 +20,24 @@ WORDS = {
 }
 
 
+SEGMENTS = {"segments": [{
+    "start_sentence_id": 0, "end_sentence_id": 1, "type": "intro",
+    "title_it": "Apertura", "title_en": "Opening",
+    "description_it": "Saluti e avvio.", "description_en": "Greetings and start.",
+    "tags_it": ["saluti", "avvio", "intro"], "tags_en": ["greetings", "start", "intro"],
+}]}  # fmt: skip
+
+
 def _settings(tmp_path: Path, words: dict[str, object]) -> Settings:
     fixture = tmp_path / "stt.json"
     fixture.write_text(json.dumps(words))
+    llm = tmp_path / "llm.json"
+    llm.write_text(json.dumps([SEGMENTS]))
     return Settings.load(
-        overrides={"providers": {"stt": "fake"}, "fake": {"transcript": str(fixture)}}
+        overrides={
+            "providers": {"stt": "fake", "llm": "fake"},
+            "fake": {"transcript": str(fixture), "llm_responses": str(llm)},
+        }
     )
 
 
@@ -48,8 +61,8 @@ def test_extract_audio_error(tmp_path: Path) -> None:
 def test_transcribe_step_writes_transcript_and_resumes(sample_video: Path, tmp_path: Path) -> None:
     pipeline = Pipeline(_settings(tmp_path, WORDS), work_root=tmp_path / "work")
     outcome = pipeline.run(sample_video, "w1")
-    assert outcome.executed == ["probe", "transcribe"]
-    assert outcome.stopped_at == "segment"
+    assert outcome.executed == ["probe", "transcribe", "segment"]
+    assert outcome.stopped_at == "blur_detect"
     ws = pipeline.workspace("w1")
     transcript = Transcript.load(ws.transcript)
     assert [s.text for s in transcript.sentences] == ["Buongiorno a tutti.", "Iniziamo"]

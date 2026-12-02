@@ -58,7 +58,7 @@ class GeminiLlm:
     name = "gemini"
 
     def __init__(self, settings: Settings, secrets: Secrets, client: Any | None = None) -> None:
-        self._model = settings.gemini.llm_model
+        self.model = settings.gemini.llm_model
         self._client: Any = client or make_client(secrets)
 
     def complete(
@@ -74,7 +74,7 @@ class GeminiLlm:
         def call() -> LlmResponse:
             try:
                 response = self._client.models.generate_content(
-                    model=self._model, contents=prompt, config=config
+                    model=self.model, contents=prompt, config=config
                 )
             except genai_errors.APIError as exc:
                 raise _classify(exc) from exc

@@ -22,8 +22,8 @@ Details, acceptance criteria and rationale: `tasks/plan.md`.
 - [x] T10 Gemini STT with chunking (M)
 
 ## Phase 3: segment
-- [ ] T11 Write SPEC-segment (S, user approval required)
-- [ ] T12 Segmenter + validate/repair (M)
+- [x] T11 Write SPEC-segment (S, user approval required)
+- [x] T12 Segmenter + validate/repair (M)
 
 ## Phase 4: first IT pillola end-to-end (milestone in the map)
 - [ ] T13 Write SPEC-render (S, user approval required)

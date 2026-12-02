@@ -35,6 +35,7 @@ class FakeLlm:
     """Replays `fake.llm_responses` (a JSON list) in order; records every prompt."""
 
     name = "fake"
+    model = "fake"
 
     def __init__(self, settings: Settings, secrets: Secrets) -> None:
         path = settings.fake.llm_responses
