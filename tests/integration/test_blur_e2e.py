@@ -160,3 +160,30 @@ def test_removed_item_is_visible_again_after_render(blur_run: dict[str, Any]) ->
     point = card.track[0]
     k = round((point.t - meta.source_start) * blur_run["truth"]["fps"])
     assert _filled(frames[k], list(point.box)) < 0.5
+
+
+def test_leak_check_passes_and_accepts_items_removed_by_hand(blur_run: dict[str, Any]) -> None:
+    """SPEC-blur criterion 1 via the leak check, and project criterion 4 (`run` exits 0)."""
+    from pillole.blur.leakcheck import LeakReport
+
+    pipeline, ws = blur_run["pipeline"], blur_run["pipeline"].workspace("fx")
+    outcome = pipeline.run(None, "fx")
+    assert outcome.stopped_at is None and "blur_check" in outcome.executed
+    report = LeakReport.load(ws.blur_leakcheck)
+    assert report.leaks == []
+    # the card disabled by the previous test is readable again, but accepted, not a failure
+    assert any(leak.category == "card_number" for leak in report.accepted)
+    page = ws.blur_report.read_text()
+    assert "Leak check: nessun dato personale leggibile" in page
+
+
+def test_leak_check_fails_the_run_on_a_real_leak(blur_run: dict[str, Any]) -> None:
+    from pillole.core.steps import StepFailed
+
+    pipeline, ws = blur_run["pipeline"], blur_run["pipeline"].workspace("fx")
+    manifest = Manifest.load(ws.blur_manifest)
+    manifest.items = [i for i in manifest.items if i.category != "email"]  # simulate a miss
+    manifest.save(ws.blur_manifest)
+    with pytest.raises(StepFailed, match="ancora leggibili"):
+        pipeline.run(None, "fx")
+    assert "Leak check:" in ws.blur_report.read_text()

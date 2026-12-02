@@ -335,6 +335,6 @@ def blur_restore(
 
 
 @blur_app.command("check")
-def blur_check(webinar_id: IdArg) -> None:
-    """Leak check sulle pillole renderizzate."""
-    _not_implemented("blur check")
+def blur_check(webinar_id: IdArg, force: ForceOpt = False, config: ConfigOpt = None) -> None:
+    """Leak check sulle pillole renderizzate (OCR + rilevatori); aggiorna il report."""
+    _run_step(webinar_id, "blur_check", force, config)

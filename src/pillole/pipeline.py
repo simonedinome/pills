@@ -114,7 +114,7 @@ def build_steps() -> list[StepDef]:
                               "output": str(render_step.output_dir(c).resolve())},
         ),
         StepDef(
-            "blur_check", _todo("blur_check").run, ("render",),
+            "blur_check", blur_step.run_check, ("render",),
             ("blur.categories", "blur.keep_visible", "blur.motion_fps"), enabled=blur_on,
         ),
     ]  # fmt: skip

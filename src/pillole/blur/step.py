@@ -8,13 +8,17 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from pillole.blur.detect import ClassifyCache, cache_context, detect
+from pillole.blur.leakcheck import check
 from pillole.blur.manifest import Manifest, merge
 from pillole.blur.ocr import OcrFrame, make_engine, read_cache, write_cache
+from pillole.blur.report import write_report
 from pillole.blur.sampler import analysed_frames, decode
 from pillole.blur.track import track
 from pillole.core import registry
 from pillole.core.probe import SourceInfo
-from pillole.core.steps import StepContext, StepResult
+from pillole.core.steps import StepContext, StepFailed, StepResult
+from pillole.render.step import output_dir
+from pillole.segment.model import Segments
 
 log = logging.getLogger(__name__)
 
@@ -57,4 +61,26 @@ def run(ctx: StepContext) -> StepResult:
     manifest.save(ws.blur_manifest)
     enabled = sum(i.enabled for i in manifest.items)
     log.info("blur: %d elementi nel manifest (%d attivi)", len(manifest.items), enabled)
+    return StepResult(cost_usd=float(getattr(classifier, "cost_usd", 0.0)))
+
+
+def run_check(ctx: StepContext) -> StepResult:
+    """The `blur_check` step: leak check on the rendered pills, then refresh the report."""
+    ws = ctx.workspace
+    classifier = registry.pii_classifier(ctx.settings)
+    manifest = Manifest.load(ws.blur_manifest) if ws.blur_manifest.exists() else None
+    report = check(output_dir(ctx), ctx.settings, classifier, keep_list(ctx),
+                   ws.blur_dir / "classify_cache.json", manifest)  # fmt: skip
+    report.save(ws.blur_leakcheck)
+    if manifest is not None:
+        segments = Segments.load(ws.segments) if ws.segments.exists() else None
+        source = SourceInfo.load(ws.source)
+        write_report(ws.blur_report, ws.webinar_id, Path(source.path), manifest, segments,
+                     ws.blur_leakcheck)  # fmt: skip
+    if report.leaks:
+        raise StepFailed(
+            "blur_check",
+            f"{len(report.leaks)} dati personali ancora leggibili nelle pillole: "
+            f"vedi {ws.blur_report} (poi `pillole blur add` / `pillole render`).",
+        )
     return StepResult(cost_usd=float(getattr(classifier, "cost_usd", 0.0)))
