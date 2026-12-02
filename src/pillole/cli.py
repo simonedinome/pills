@@ -88,10 +88,10 @@ def _pipeline(
         _fail(str(exc))
 
 
-def _overrides(no_blur: bool, langs: str | None) -> dict[str, Any]:
+def _overrides(blur: bool | None, langs: str | None) -> dict[str, Any]:
     overrides: dict[str, Any] = {}
-    if no_blur:
-        overrides["blur"] = {"enabled": False}
+    if blur is not None:
+        overrides["blur"] = {"enabled": blur}
     if langs:
         overrides["languages"] = [x.strip() for x in langs.split(",") if x.strip()]
     return overrides
@@ -141,7 +141,12 @@ def run(
     category: Annotated[
         str | None, typer.Option(help="Categoria Learning Lab di tutte le pillole.")
     ] = None,
-    no_blur: Annotated[bool, typer.Option("--no-blur", help="Salta il blur.")] = False,
+    blur: Annotated[
+        bool | None,
+        typer.Option(
+            "--blur/--no-blur", help="Attiva/salta il blur (default: config o ultimo run)."
+        ),
+    ] = None,
     langs: Annotated[str | None, typer.Option(help="Lingue, es. it,en")] = None,
     from_step: Annotated[
         str | None, typer.Option("--from-step", help=f"Rifà da: {', '.join(STEP_NAMES)}")
@@ -150,7 +155,7 @@ def run(
     config: ConfigOpt = None,
 ) -> None:
     """Esegue (o riprende) l'intera pipeline."""
-    overrides = _overrides(no_blur, langs)
+    overrides = _overrides(blur, langs)
     if from_step is not None and from_step not in STEP_NAMES:
         raise typer.BadParameter(f"step sconosciuto: {from_step}", param_hint="--from-step")
     pipeline = _pipeline(config, webinar_id, overrides)
@@ -208,7 +213,7 @@ def render(
     webinar_id: IdArg,
     pillola: Annotated[int | None, typer.Option(help="Solo questa pillola.")] = None,
     lang: Annotated[str | None, typer.Option(help="Solo questa lingua: it|en.")] = None,
-    no_blur: Annotated[bool, typer.Option("--no-blur", help="Senza blur.")] = False,
+    blur: Annotated[bool | None, typer.Option("--blur/--no-blur", help="Con o senza blur.")] = None,
     langs: Annotated[str | None, typer.Option(help="Lingue, es. it,en")] = None,
     force: ForceOpt = False,
     config: ConfigOpt = None,
@@ -216,7 +221,7 @@ def render(
     """Esporta le pillole MP4 e i metadati."""
     if lang is not None and lang not in ("it", "en"):
         raise typer.BadParameter("usa --lang it oppure --lang en", param_hint="--lang")
-    pipeline = _pipeline(config, webinar_id, _overrides(no_blur, langs))
+    pipeline = _pipeline(config, webinar_id, _overrides(blur, langs))
     filtered = pillola is not None or lang is not None
     try:
         outcome = pipeline.run(

@@ -132,3 +132,13 @@ def test_invalid_config_is_reported(tmp_path: Path) -> None:
 def test_blur_check_before_any_run_fails_clearly() -> None:
     result = runner.invoke(app, ["blur", "check", "w9"])
     assert result.exit_code == 1 and "pillole run" in result.output
+
+
+def test_blur_flag_overrides_a_saved_no_blur(sample_video: Path) -> None:
+    runner.invoke(app, ["run", str(sample_video), "--webinar-id", "w3", "--no-blur", "--langs",
+                        "it"])  # fmt: skip
+    assert State.load(Path("work/w3/state.json")).cli_overrides["blur"] == {"enabled": False}
+    runner.invoke(app, ["run", str(sample_video), "--webinar-id", "w3", "--blur"])
+    state = State.load(Path("work/w3/state.json"))
+    assert state.cli_overrides["blur"] == {"enabled": True}
+    assert state.cli_overrides["languages"] == ["it"]  # untouched flags stay saved
