@@ -47,6 +47,7 @@ class StepContext:
     settings: Settings
     video: Path | None = None
     presenter: str | None = None
+    category: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
 

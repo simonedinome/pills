@@ -74,6 +74,15 @@ def _pipeline(config: Path | None, overrides: dict[str, Any] | None = None) -> P
         _fail(str(exc))
 
 
+def _overrides(no_blur: bool, langs: str | None) -> dict[str, Any]:
+    overrides: dict[str, Any] = {}
+    if no_blur:
+        overrides["blur"] = {"enabled": False}
+    if langs:
+        overrides["languages"] = [x.strip() for x in langs.split(",") if x.strip()]
+    return overrides
+
+
 def _not_implemented(command: str) -> NoReturn:
     _fail(f"Comando '{command}' non ancora implementato.", EXIT_NOT_IMPLEMENTED)
 
@@ -119,6 +128,9 @@ def run(
     presenter: Annotated[
         str | None, typer.Option(help="Nome del relatore (resta visibile).")
     ] = None,
+    category: Annotated[
+        str | None, typer.Option(help="Categoria Learning Lab di tutte le pillole.")
+    ] = None,
     no_blur: Annotated[bool, typer.Option("--no-blur", help="Salta il blur.")] = False,
     langs: Annotated[str | None, typer.Option(help="Lingue, es. it,en")] = None,
     from_step: Annotated[
@@ -128,16 +140,14 @@ def run(
     config: ConfigOpt = None,
 ) -> None:
     """Esegue (o riprende) l'intera pipeline."""
-    overrides: dict[str, Any] = {}
-    if no_blur:
-        overrides["blur"] = {"enabled": False}
-    if langs:
-        overrides["languages"] = [x.strip() for x in langs.split(",") if x.strip()]
+    overrides = _overrides(no_blur, langs)
     if from_step is not None and from_step not in STEP_NAMES:
         raise typer.BadParameter(f"step sconosciuto: {from_step}", param_hint="--from-step")
     pipeline = _pipeline(config, overrides)
     try:
-        outcome = pipeline.run(video, webinar_id, presenter, force=force, from_step=from_step)
+        outcome = pipeline.run(
+            video, webinar_id, presenter, category=category, force=force, from_step=from_step
+        )
     except (PipelineError, WorkspaceError, StepFailed, DagError) as exc:
         _fail(str(exc))
     _report(outcome)
@@ -188,10 +198,24 @@ def render(
     webinar_id: IdArg,
     pillola: Annotated[int | None, typer.Option(help="Solo questa pillola.")] = None,
     lang: Annotated[str | None, typer.Option(help="Solo questa lingua: it|en.")] = None,
+    no_blur: Annotated[bool, typer.Option("--no-blur", help="Senza blur.")] = False,
+    langs: Annotated[str | None, typer.Option(help="Lingue, es. it,en")] = None,
+    force: ForceOpt = False,
     config: ConfigOpt = None,
 ) -> None:
     """Esporta le pillole MP4 e i metadati."""
-    _not_implemented("render")
+    if lang is not None and lang not in ("it", "en"):
+        raise typer.BadParameter("usa --lang it oppure --lang en", param_hint="--lang")
+    pipeline = _pipeline(config, _overrides(no_blur, langs))
+    filtered = pillola is not None or lang is not None
+    try:
+        outcome = pipeline.run(
+            None, webinar_id, until="render", force=["render"] if force or filtered else (),
+            only_pillola=pillola, only_lang=lang,
+        )  # fmt: skip
+    except (PipelineError, WorkspaceError, StepFailed, DagError) as exc:
+        _fail(str(exc))
+    _report(outcome)
 
 
 @blur_app.command("detect")

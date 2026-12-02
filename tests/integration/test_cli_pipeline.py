@@ -92,7 +92,11 @@ def test_step_command_without_prior_run() -> None:
 def test_no_blur_and_langs_mark_steps_skipped(sample_video: Path) -> None:
     pipeline = Pipeline(Settings.load(overrides={"blur": {"enabled": False}, "languages": ["it"]}))
     outcome = pipeline.run(sample_video, "w2")
-    assert outcome.stopped_at == "render"  # blur_detect and dub are skipped
+    assert outcome.stopped_at is None  # blur_detect, dub and blur_check are skipped
+    statuses = {v.name: v.record.status for v in pipeline.status("w2")}
+    assert statuses["blur_detect"] == statuses["dub"] == statuses["blur_check"] == "skipped"
+    assert statuses["render"] == "done"
+    assert Path("output/w2/metadata.json").exists()  # no exportable segment: empty metadata
     statuses = {v.name: v.record.status for v in pipeline.status("w2")}
     assert statuses["probe"] == "done"
 
@@ -126,7 +130,6 @@ def test_invalid_config_is_reported(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "args",
     [
-        ["render", "w1"],
         ["blur", "report", "w1"],
         ["blur", "list", "w1"],
         ["blur", "remove", "w1", "B0001"],

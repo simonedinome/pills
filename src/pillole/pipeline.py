@@ -21,6 +21,7 @@ from pillole.core.steps import (
     StepStatusView,
 )
 from pillole.core.workspace import Workspace
+from pillole.render import step as render_step
 from pillole.segment import step as segment_step
 from pillole.transcribe import step as transcribe_step
 
@@ -101,9 +102,12 @@ def build_steps() -> list[StepDef]:
             inputs=lambda c: [ws(c).transcript, ws(c).segments], enabled=english,
         ),
         StepDef(
-            "render", _todo("render").run, ("segment", "blur_detect", "dub"),
+            "render", render_step.run, ("segment", "blur_detect", "dub"),
             ("render", "languages", "blur.enabled", "blur.style"),
-            inputs=lambda c: [ws(c).segments, ws(c).blur_manifest, ws(c).dub_timeline],
+            inputs=lambda c: [ws(c).transcript, ws(c).segments, ws(c).blur_manifest,
+                              ws(c).dub_timeline],
+            params=lambda c: {"category": c.category,
+                              "output": str(render_step.output_dir(c).resolve())},
         ),
         StepDef(
             "blur_check", _todo("blur_check").run, ("render",),
@@ -116,9 +120,15 @@ STEP_NAMES = [s.name for s in build_steps()]
 
 
 class Pipeline:
-    def __init__(self, settings: Settings, work_root: Path = DEFAULT_WORK_ROOT) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        work_root: Path = DEFAULT_WORK_ROOT,
+        output_root: Path = render_step.DEFAULT_OUTPUT_ROOT,
+    ) -> None:
         self.settings = settings
         self.work_root = work_root
+        self.output_root = output_root
 
     def workspace(self, webinar_id: str) -> Workspace:
         return Workspace(self.work_root, webinar_id)
@@ -129,11 +139,18 @@ class Pipeline:
         webinar_id: str,
         presenter: str | None = None,
         *,
+        category: str | None = None,
         until: str | None = None,
         force: bool | Iterable[str] = False,
         from_step: str | None = None,
+        only_pillola: int | None = None,
+        only_lang: str | None = None,
     ) -> RunOutcome:
-        """Run (or resume) the pipeline. `video` and `presenter` default to the last run's."""
+        """Run (or resume) the pipeline.
+
+        `video`, `presenter` and `category` default to the last run's. `only_pillola` and
+        `only_lang` restrict what render re-encodes (metadata always covers every file).
+        """
         ws = self.workspace(webinar_id)
         state = State.load_or_new(ws.state, webinar_id)
         video = video or (Path(state.video) if state.video else None)
@@ -145,10 +162,15 @@ class Pipeline:
         if not video.is_file():
             raise PipelineError(f"Video non trovato: {video}")
         presenter = presenter if presenter is not None else state.presenter
+        category = category if category is not None else state.category
 
-        ctx = StepContext(ws, self.settings, video=video.resolve(), presenter=presenter)
+        extra = {"output_root": self.output_root, "only_pillola": only_pillola,
+                 "only_lang": only_lang}  # fmt: skip
+        ctx = StepContext(ws, self.settings, video=video.resolve(), presenter=presenter,
+                          category=category, extra=extra)  # fmt: skip
         runner = Runner(build_steps(), ctx)
         runner.state.video, runner.state.presenter = str(video.resolve()), presenter
+        runner.state.category = category
         names = set(runner.names) if force is True else set(force or ())
         try:
             executed = runner.run(until=until, force=names, from_step=from_step)
@@ -162,5 +184,8 @@ class Pipeline:
             raise PipelineError(f"Nessun workspace per '{webinar_id}' in {self.work_root}/")
         state = State.load(ws.state)
         video = Path(state.video) if state.video else None
-        ctx = StepContext(ws, self.settings, video=video, presenter=state.presenter)
+        ctx = StepContext(
+            ws, self.settings, video=video, presenter=state.presenter,
+            category=state.category, extra={"output_root": self.output_root},
+        )  # fmt: skip
         return Runner(build_steps(), ctx).statuses()
