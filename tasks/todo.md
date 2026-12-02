@@ -26,12 +26,12 @@ Details, acceptance criteria and rationale: `tasks/plan.md`.
 - [x] T12 Segmenter + validate/repair (M)
 
 ## Phase 4: first IT pillola end-to-end (milestone in the map)
-- [ ] T13 Write SPEC-render (S, user approval required)
-- [ ] T14 Synthetic fixture video (M)
-- [ ] T15 Render IT without blur (M)
-- [ ] T16 Export + pipeline wiring (S)
+- [x] T13 Write SPEC-render (S, user approval required)
+- [x] T14 Synthetic fixture video (M)
+- [x] T15 Render IT without blur (M)
+- [x] T16 Export + pipeline wiring (S)
 
-- [ ] Checkpoint B
+- [x] Checkpoint B
 
 ## Phase 5: blur
 - [ ] T17 Sampler + OCR + cache (M)

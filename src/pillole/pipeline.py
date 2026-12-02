@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from pillole.core.config import Settings
 from pillole.core.probe import probe
@@ -125,10 +126,17 @@ class Pipeline:
         settings: Settings,
         work_root: Path = DEFAULT_WORK_ROOT,
         output_root: Path = render_step.DEFAULT_OUTPUT_ROOT,
+        cli_overrides: dict[str, Any] | None = None,
     ) -> None:
         self.settings = settings
         self.work_root = work_root
         self.output_root = output_root
+        self.cli_overrides = cli_overrides
+
+    def stored_overrides(self, webinar_id: str) -> dict[str, Any]:
+        """CLI overrides (e.g. --no-blur) saved by the last `run` of this webinar."""
+        path = self.workspace(webinar_id).state
+        return State.load(path).cli_overrides if path.exists() else {}
 
     def workspace(self, webinar_id: str) -> Workspace:
         return Workspace(self.work_root, webinar_id)
@@ -171,6 +179,8 @@ class Pipeline:
         runner = Runner(build_steps(), ctx)
         runner.state.video, runner.state.presenter = str(video.resolve()), presenter
         runner.state.category = category
+        if self.cli_overrides is not None:
+            runner.state.cli_overrides = self.cli_overrides
         names = set(runner.names) if force is True else set(force or ())
         try:
             executed = runner.run(until=until, force=names, from_step=from_step)

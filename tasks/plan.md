@@ -33,6 +33,8 @@ Each one needs an OK through plan approval, because several touch "ask first" it
 10. **STT costs** in `state.json` are per-hour list-price *estimates* (constants in each provider), not billed amounts.
 11. **Sentences** are also split when longer than 30 s, at their largest pause, so that cuts and dub timing never depend on one huge unpunctuated sentence.
 13. **Segment** (verified live on 2026-12-02): Gemini `gemini-3.8-flash` with JSON-schema output, then deterministic validation and up to 2 repair rounds. On the 1:48 clip it found `altro` (0.5 s opening fragment) and one `tutorial` of 106 s, with sensible IT/EN titles, in about 27 s for about $0.01 (estimate).
+14. **Render** decodes with ffmpeg at constant fps instead of PyAV (one less dependency, VFR-safe). Pads are 0.2 s / 0.4 s and are clamped to neighbouring speech. Checkpoint B passed offline. On the live clip it produced one 106.2 s 720p IT pill with metadata, in about 20 s of render time.
+15. **Run flags persist per webinar:** `--no-blur`, `--langs` and `--category` given to `pillole run` are saved in `state.json` and reapplied by `status`, `render` and the step commands. A flag given to a later command wins.
 12. **Pause splits** (approved 2026-12-02 after the live run): a pause > 0.8 s splits a sentence only if both pieces last ≥ 1.5 s; shorter fragments merge into the neighbour. Punctuation breaks always apply. On the live clip this took 20 sentences down to 16 and removed one-word sentences such as "e". SPEC-transcribe is updated to match.
 
 ## Architecture decisions
@@ -116,7 +118,7 @@ After Checkpoint A: T8–T10 can run in parallel. T14 (fixture) can run in paral
 2. **Before T18:** what are the booking and rewards number formats (examples or regex)?
 3. **Before T18:** do phone and card stay on by default?
 4. **V1 scope:** should faces in participant thumbnails be blurred? The default is no (text only).
-5. **Before T13:** which metadata fields does WH Learning Lab require for import?
+5. ~~Before T13: Learning Lab fields~~ **Resolved:** title, description, tags, duration, language and a per-webinar category (`--category`), plus pill number, type, source range and blur flag (SPEC-render).
 6. ~~Before T11: segment taxonomy~~ **Resolved:** `intro`, `qa`, `tutorial`, `concetti`, `altro`; only `tutorial` and `concetti` are exported (SPEC-segment).
 
 ## Verification (end-to-end)

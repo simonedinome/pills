@@ -97,8 +97,9 @@ def test_rerun_is_a_no_op_and_single_pill_rerender(
     assert again.exit_code == 0 and "Niente da fare" in again.output
     assert {p.name: p.stat().st_mtime_ns for p in out.glob("*.mp4")} == before
 
-    one = CliRunner().invoke(app, ["render", "demo", "--pillola", "2", "--no-blur",
-                                   "--langs", "it"])  # fmt: skip
+    status = CliRunner().invoke(app, ["status", "demo"])  # saved --no-blur --langs it apply
+    assert "da rifare" not in status.output, status.output
+    one = CliRunner().invoke(app, ["render", "demo", "--pillola", "2"])
     assert one.exit_code == 0, one.output
     after = {p.name: p.stat().st_mtime_ns for p in out.glob("*.mp4")}
     assert after["01_gestire-le-prenotazioni_it.mp4"] == before["01_gestire-le-prenotazioni_it.mp4"]

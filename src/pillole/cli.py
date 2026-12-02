@@ -8,6 +8,7 @@ from typing import Annotated, Any, NoReturn
 
 import typer
 
+from pillole.core.artifacts import ArtifactError
 from pillole.core.config import ConfigError, Settings
 from pillole.core.steps import DagError, StepFailed
 from pillole.core.timeparse import TimeFormatError, format_duration, parse_time
@@ -67,10 +68,23 @@ def _fail(message: str, code: int = EXIT_FAILED) -> NoReturn:
     raise typer.Exit(code)
 
 
-def _pipeline(config: Path | None, overrides: dict[str, Any] | None = None) -> Pipeline:
+def _merge(base: dict[str, Any], top: dict[str, Any]) -> dict[str, Any]:
+    out = dict(base)
+    for key, value in top.items():
+        nested = isinstance(value, dict) and isinstance(out.get(key), dict)
+        out[key] = _merge(out[key], value) if nested else value
+    return out
+
+
+def _pipeline(
+    config: Path | None, webinar_id: str, overrides: dict[str, Any] | None = None
+) -> Pipeline:
+    """Settings = config + env + this webinar's saved run flags + the flags of this command."""
     try:
-        return Pipeline(Settings.load(config, overrides))
-    except ConfigError as exc:
+        stored = Pipeline(Settings.load(config)).stored_overrides(webinar_id)
+        merged = _merge(stored, overrides or {})
+        return Pipeline(Settings.load(config, merged), cli_overrides=merged)
+    except (ConfigError, WorkspaceError, ArtifactError) as exc:
         _fail(str(exc))
 
 
@@ -103,7 +117,7 @@ def _report(outcome: RunOutcome) -> None:
 def _run_step(
     webinar_id: str, step: str, force: bool, config: Path | None, video: Path | None = None
 ) -> None:
-    pipeline = _pipeline(config)
+    pipeline = _pipeline(config, webinar_id)
     try:
         outcome = pipeline.run(video, webinar_id, until=step, force=[step] if force else ())
     except (PipelineError, WorkspaceError, StepFailed, DagError) as exc:
@@ -143,7 +157,7 @@ def run(
     overrides = _overrides(no_blur, langs)
     if from_step is not None and from_step not in STEP_NAMES:
         raise typer.BadParameter(f"step sconosciuto: {from_step}", param_hint="--from-step")
-    pipeline = _pipeline(config, overrides)
+    pipeline = _pipeline(config, webinar_id, overrides)
     try:
         outcome = pipeline.run(
             video, webinar_id, presenter, category=category, force=force, from_step=from_step
@@ -156,7 +170,7 @@ def run(
 @app.command()
 def status(webinar_id: IdArg, config: ConfigOpt = None) -> None:
     """Mostra stato, durata e costo stimato di ogni step."""
-    pipeline = _pipeline(config)
+    pipeline = _pipeline(config, webinar_id)
     try:
         views = pipeline.status(webinar_id)
     except (PipelineError, WorkspaceError) as exc:
@@ -206,7 +220,7 @@ def render(
     """Esporta le pillole MP4 e i metadati."""
     if lang is not None and lang not in ("it", "en"):
         raise typer.BadParameter("usa --lang it oppure --lang en", param_hint="--lang")
-    pipeline = _pipeline(config, _overrides(no_blur, langs))
+    pipeline = _pipeline(config, webinar_id, _overrides(no_blur, langs))
     filtered = pillola is not None or lang is not None
     try:
         outcome = pipeline.run(
