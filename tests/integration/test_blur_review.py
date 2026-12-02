@@ -1,7 +1,11 @@
 """T20: blur list/add/remove/restore/report on a hand-built workspace (no OCR run needed)."""
 
+import base64
+import re
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pytest
 from typer.testing import CliRunner
 
@@ -80,11 +84,19 @@ def test_add_box_and_validation(ws: Workspace) -> None:
     assert outside.exit_code == 1 and "esce dal video" in outside.output
 
 
+def _images(page: str) -> list[np.ndarray]:
+    return [cv2.imdecode(np.frombuffer(base64.b64decode(b), np.uint8), cv2.IMREAD_COLOR)
+            for b in re.findall(r"data:image/jpeg;base64,([A-Za-z0-9+/=]+)", page)]  # fmt: skip
+
+
 def test_report_is_self_contained_and_stays_in_work(ws: Workspace) -> None:
     result = runner.invoke(app, ["blur", "report", "w1"])
     assert result.exit_code == 0, result.output
     page = ws.blur_report.read_text()
-    assert "B0001" in page and "a@b.it" in page and "data:image/jpeg;base64," in page
+    assert "B0001" in page and "a@b.it" in page and "mostra schermata intera" in page
+    zoom, context = _images(page)
+    assert zoom.shape[1] == 320  # crop at native resolution: the 320×240 source is not shrunk
+    assert context.shape[:2] == (240, 320)  # small source: the context keeps its size
     assert "Leak check non ancora eseguito" in page
     assert ws.blur_report.parent == ws.blur_dir
 

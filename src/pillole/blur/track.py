@@ -23,7 +23,8 @@ def _near(a: Box, b: Box) -> bool:
         return True
     height = max(a[3] - a[1], b[3] - b[1], 1)
     ca, cb = ((a[0] + a[2]) / 2, (a[1] + a[3]) / 2), ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
-    return abs(ca[0] - cb[0]) <= height and abs(ca[1] - cb[1]) <= 4 * height
+    # notifications and panels slide in sideways; scrolling moves content vertically
+    return abs(ca[0] - cb[0]) <= 8 * height and abs(ca[1] - cb[1]) <= 4 * height
 
 
 def _pad(box: Box, pixels: int, width: int, height: int) -> Box:

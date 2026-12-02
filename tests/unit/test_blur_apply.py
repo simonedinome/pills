@@ -40,3 +40,11 @@ def test_disabled_items_mean_no_filter_and_boxes_scale() -> None:
     assert apply is not None
     out = apply(np.zeros((30, 50, 3), np.uint8) + 255, 1.5)
     assert (out[5:15, 5:25] == FILL).all() and (out[20:, :] == 255).all()
+
+
+def test_report_zoom_window_keeps_native_pixels_and_stays_in_frame() -> None:
+    from pillole.blur.report import _zoom_window
+
+    assert _zoom_window((600, 300, 700, 330), 1280, 720) == (410, 235, 890, 395)  # 480 px min
+    left, top, right, bottom = _zoom_window((1200, 700, 1270, 718), 1280, 720)
+    assert right == 1280 and bottom == 720 and right - left == 480 and bottom - top == 160

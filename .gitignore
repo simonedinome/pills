@@ -1,5 +1,7 @@
 # secrets
 .env
+# local config (created by .devcontainer/setup.sh; secrets never go here)
+config.yaml
 # workspace artifacts and media (never committed)
 work/
 output/

@@ -5,18 +5,21 @@ from __future__ import annotations
 import base64
 import html
 import json
-import subprocess
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from pillole.blur.manifest import Manifest, ManifestItem
+from pillole.blur.manifest import Manifest, ManifestItem, TrackPoint
 from pillole.blur.review import pills_of
+from pillole.blur.sampler import SamplerError, decode
 from pillole.core.artifacts import atomic_write_text
+from pillole.core.probe import probe
 from pillole.segment.model import Segments
 
-THUMB_WIDTH = 480
+CONTEXT_WIDTH = 960
+ZOOM_MARGIN_X, ZOOM_MARGIN_Y = 160, 60
+ZOOM_MIN_W, ZOOM_MIN_H = 480, 160
 
 CSS = """
 body{font:14px/1.4 system-ui,sans-serif;margin:24px;color:#1d1d1f;background:#fff}
@@ -25,7 +28,8 @@ h1{font-size:20px}h2{font-size:16px;margin-top:28px;border-bottom:1px solid #ddd
 .ok{background:#e8f5e9;border:1px solid #a5d6a7;padding:10px 14px;border-radius:6px}
 table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #eee;padding:6px 8px;
 text-align:left;vertical-align:top}th{background:#fafafa}.off{opacity:.45}
-img{max-width:100%;width:480px;border:1px solid #ddd}code{font-size:13px}
+img{max-width:100%;border:1px solid #ddd;display:block}code{font-size:13px}
+summary{cursor:pointer;color:#555;margin-top:6px}
 """
 
 
@@ -35,31 +39,61 @@ def _clock(seconds: float) -> str:
 
 
 def grab_frame(video: Path, t: float) -> np.ndarray | None:
-    cmd = ["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v", "1",
-           "-f", "image2pipe", "-vcodec", "png", "pipe:1"]  # fmt: skip
-    data = subprocess.run(cmd, capture_output=True, check=False).stdout
-    if not data:
+    """The frame shown at `t`, decoded exactly like detection and render do (fps filter)."""
+    info = probe(video)
+    try:
+        frame = next(decode(video, 10, info.width, info.height, start=t, end=t + 0.5), None)
+    except SamplerError:
         return None
-    image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
-    return image if image is not None else None
+    return frame.image.copy() if frame is not None else None
 
 
-def thumbnail(video: Path, item: ManifestItem) -> str:
-    point = item.track[len(item.track) // 2]
-    frame = grab_frame(video, point.t)
-    if frame is None:
-        return ""
-    x1, y1, x2, y2 = point.box
-    cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 0, 255), 3)
-    scale = THUMB_WIDTH / frame.shape[1]
-    small = cv2.resize(frame, (THUMB_WIDTH, int(frame.shape[0] * scale)))
-    ok, jpg = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 80])
+def snapshot_point(item: ManifestItem) -> TrackPoint:
+    """The track point that stays on screen longest: avoids frames caught mid-animation."""
+    ends = [p.t for p in item.track[1:]] + [item.end]
+    return max(zip(item.track, ends, strict=True), key=lambda pe: pe[1] - pe[0].t)[0]
+
+
+def _jpeg(image: np.ndarray, quality: int) -> str:
+    ok, jpg = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, quality])
     return base64.b64encode(jpg.tobytes()).decode() if ok else ""
 
 
+def _zoom_window(box: tuple[int, int, int, int], width: int, height: int) -> tuple[int, ...]:
+    x1, y1, x2, y2 = box
+    cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+    half_w = max((x2 - x1) // 2 + ZOOM_MARGIN_X, ZOOM_MIN_W // 2)
+    half_h = max((y2 - y1) // 2 + ZOOM_MARGIN_Y, ZOOM_MIN_H // 2)
+    left = min(max(0, cx - half_w), max(0, width - 2 * half_w))
+    top = min(max(0, cy - half_h), max(0, height - 2 * half_h))
+    return left, top, min(width, left + 2 * half_w), min(height, top + 2 * half_h)
+
+
+def snapshots(video: Path, item: ManifestItem) -> tuple[str, str]:
+    """(zoom, context) as base64 JPEG: a native-resolution crop around the box, and the screen."""
+    point = snapshot_point(item)
+    frame = grab_frame(video, point.t)
+    if frame is None:
+        return "", ""
+    x1, y1, x2, y2 = point.box
+    cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 0, 255), 2)
+    h, w = frame.shape[:2]
+    left, top, right, bottom = _zoom_window(point.box, w, h)
+    zoom = _jpeg(frame[top:bottom, left:right], 92)
+    scale = min(1.0, CONTEXT_WIDTH / w)
+    context = cv2.resize(frame, (round(w * scale), round(h * scale)), interpolation=cv2.INTER_AREA)
+    return zoom, _jpeg(context, 85)
+
+
 def _row(item: ManifestItem, video: Path) -> str:
-    img = thumbnail(video, item)
-    pic = f'<img alt="{item.id}" src="data:image/jpeg;base64,{img}">' if img else "—"
+    zoom, context = snapshots(video, item)
+    pic = "—"
+    if zoom:
+        pic = (
+            f'<img alt="{item.id}" src="data:image/jpeg;base64,{zoom}">'
+            "<details><summary>mostra schermata intera</summary>"
+            f'<img alt="{item.id} schermata" src="data:image/jpeg;base64,{context}"></details>'
+        )
     state = "attivo" if item.enabled else "rimosso"
     return (
         f'<tr class="{"" if item.enabled else "off"}"><td><code>{item.id}</code><br>{state}</td>'

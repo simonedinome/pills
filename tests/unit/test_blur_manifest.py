@@ -97,3 +97,19 @@ def test_padding_stops_at_screen_changes() -> None:
     # first analysed frame of the video: the full pad applies before it
     lone = track([_det(0.4, 100)], [0.4, 9.0], **KW)
     assert (lone[0].start, lone[0].end) == (0.0, 9.0)
+
+
+def test_sliding_notification_stays_one_item() -> None:
+    times = [30.0, 30.4, 30.6, 30.8, 33.0]
+    slide = [_det(30.4, 524, x=1091), _det(30.6, 524, x=970), _det(30.8, 524, x=968)]
+    assert len(track(slide, times, **KW)) == 1
+
+
+def test_report_snapshot_prefers_the_stable_point() -> None:
+    from pillole.blur.report import snapshot_point
+
+    item = ManifestItem(id="B0001", origin="auto", category="email", text="x", start=30.3,
+                        end=34.1, track=[TrackPoint(t=30.4, box=(1091, 0, 1200, 20)),
+                                         TrackPoint(t=30.6, box=(970, 0, 1100, 20)),
+                                         TrackPoint(t=33.3, box=(968, 0, 1100, 20))])  # fmt: skip
+    assert snapshot_point(item).t == 30.6  # 30.6 → 33.3 is the longest stretch on screen
