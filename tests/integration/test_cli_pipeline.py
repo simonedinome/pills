@@ -129,17 +129,7 @@ def test_invalid_config_is_reported(tmp_path: Path) -> None:
     assert "segrete" in result.output
 
 
-@pytest.mark.parametrize(
-    "args",
-    [
-        ["blur", "report", "w1"],
-        ["blur", "list", "w1"],
-        ["blur", "remove", "w1", "B0001"],
-        ["blur", "restore", "w1", "B0001"],
-        ["blur", "check", "w1"],
-        ["blur", "add", "w1", "--text", "Mario Rossi", "--from", "14:02", "--to", "842.5"],
-    ],
-)
+@pytest.mark.parametrize("args", [["blur", "check", "w1"]])
 def test_unimplemented_commands(args: list[str]) -> None:
     result = runner.invoke(app, args)
     assert result.exit_code == EXIT_NOT_IMPLEMENTED

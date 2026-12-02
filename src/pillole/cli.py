@@ -8,6 +8,7 @@ from typing import Annotated, Any, NoReturn
 
 import typer
 
+from pillole.blur.commands import BlurError, BlurReview
 from pillole.core.artifacts import ArtifactError
 from pillole.core.config import ConfigError, Settings
 from pillole.core.steps import DagError, StepFailed
@@ -238,16 +239,41 @@ def blur_detect(webinar_id: IdArg, force: ForceOpt = False, config: ConfigOpt = 
     _run_step(webinar_id, "blur_detect", force, config)
 
 
+def _review(webinar_id: str, config: Path | None) -> BlurReview:
+    pipeline = _pipeline(config, webinar_id)
+    try:
+        return BlurReview(pipeline.workspace(webinar_id), pipeline.settings)
+    except (BlurError, ArtifactError) as exc:
+        _fail(str(exc))
+
+
+def _clock(seconds: float) -> str:
+    return format_duration(seconds) if seconds >= 1 else f"{seconds:.1f}s"
+
+
 @blur_app.command("report")
-def blur_report(webinar_id: IdArg) -> None:
-    """Genera il report HTML degli elementi oscurati."""
-    _not_implemented("blur report")
+def blur_report(webinar_id: IdArg, config: ConfigOpt = None) -> None:
+    """Genera il report HTML degli elementi oscurati (contiene dati personali: resta in work/)."""
+    path = _review(webinar_id, config).report()
+    typer.echo(f"Report: {path}")
 
 
 @blur_app.command("list")
-def blur_list(webinar_id: IdArg, pillola: Annotated[int | None, typer.Option()] = None) -> None:
-    """Elenca gli elementi oscurati."""
-    _not_implemented("blur list")
+def blur_list(
+    webinar_id: IdArg,
+    pillola: Annotated[int | None, typer.Option(help="Solo questa pillola.")] = None,
+    config: ConfigOpt = None,
+) -> None:
+    """Elenca gli elementi da oscurare."""
+    rows = _review(webinar_id, config).items(pillola)
+    if not rows:
+        typer.echo("Nessun elemento.")
+    for r in rows:
+        i = r.item
+        state = "  " if i.enabled else "✗ "
+        pills = ",".join(map(str, r.pillole)) or "-"
+        typer.echo(f"{state}{i.id}  {_clock(i.start):>7}-{_clock(i.end):<7}  pill.{pills:<5} "
+                   f"{i.category:<15} {i.text or '[riquadro]'}")  # fmt: skip
 
 
 @blur_app.command("add")
@@ -257,29 +283,55 @@ def blur_add(
     box: Annotated[str | None, typer.Option(callback=_box, help="Riquadro x1,y1,x2,y2.")] = None,
     from_: Annotated[str | None, typer.Option("--from", callback=_time, help="Da (tempo).")] = None,
     to: TimeOpt = None,
+    config: ConfigOpt = None,
 ) -> None:
     """Aggiunge un elemento da oscurare, per testo o per riquadro."""
     if (text is None) == (box is None):
         raise typer.BadParameter("indica esattamente uno tra --text e --box")
     if box is not None and (from_ is None or to is None):
         raise typer.BadParameter("--box richiede --from e --to")
-    _not_implemented("blur add")
+    review = _review(webinar_id, config)
+    start = float(from_) if from_ is not None else None
+    end = float(to) if to is not None else None
+    try:
+        if text is not None:
+            added = review.add_text(text, start, end)
+            typer.echo(f"Aggiunti {len(added)} elementi: {', '.join(i.id for i in added)}")
+        else:
+            assert box is not None and start is not None and end is not None
+            x1, y1, x2, y2 = (int(v) for v in box.split(","))
+            item = review.add_box((x1, y1, x2, y2), start, end)
+            typer.echo(f"Aggiunto {item.id}")
+    except BlurError as exc:
+        _fail(str(exc))
 
 
 @blur_app.command("remove")
 def blur_remove(
-    webinar_id: IdArg, blur_ids: Annotated[list[str], typer.Argument(help="ID, es. B0042.")]
+    webinar_id: IdArg,
+    blur_ids: Annotated[list[str], typer.Argument(help="ID, es. B0042.")],
+    config: ConfigOpt = None,
 ) -> None:
     """Disattiva elementi (senza cancellarli)."""
-    _not_implemented("blur remove")
+    try:
+        _review(webinar_id, config).set_enabled(blur_ids, False)
+    except BlurError as exc:
+        _fail(str(exc))
+    typer.echo(f"Disattivati: {', '.join(i.upper() for i in blur_ids)}")
 
 
 @blur_app.command("restore")
 def blur_restore(
-    webinar_id: IdArg, blur_ids: Annotated[list[str], typer.Argument(help="ID, es. B0042.")]
+    webinar_id: IdArg,
+    blur_ids: Annotated[list[str], typer.Argument(help="ID, es. B0042.")],
+    config: ConfigOpt = None,
 ) -> None:
     """Riattiva elementi disattivati."""
-    _not_implemented("blur restore")
+    try:
+        _review(webinar_id, config).set_enabled(blur_ids, True)
+    except BlurError as exc:
+        _fail(str(exc))
+    typer.echo(f"Riattivati: {', '.join(i.upper() for i in blur_ids)}")
 
 
 @blur_app.command("check")
