@@ -47,5 +47,13 @@ def test_slug_and_names() -> None:
     assert slugify("Perché è così? Città & più") == "perche-e-cosi-citta-piu"
     assert slugify("???") == "pillola"
     assert len(slugify("parola " * 30)) <= 50
+    # titles from the first real run: shortened at a word boundary, no dangling "e"
+    assert slugify("Come modificare la cancel policy e allinearla sulla tariffa") == (
+        "come-modificare-la-cancel-policy-e-allinearla"
+    )
+    assert slugify("Nuova logica dei piani tariffari con OPERA Cloud e Member Web") == (
+        "nuova-logica-dei-piani-tariffari-con-opera-cloud"
+    )
+    assert slugify("x" * 80) == "x" * 50  # one long word is still cut
     name = output_name(3, "Tariffe e prezzi", "en")
     assert name == "03_tariffe-e-prezzi_en.mp4" and OUTPUT_NAME.match(name)

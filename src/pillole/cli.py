@@ -15,10 +15,13 @@ from pillole.core.state import utcnow
 from pillole.core.steps import DagError, StepFailed
 from pillole.core.timeparse import TimeFormatError, format_duration, parse_time
 from pillole.core.workspace import WorkspaceError
+from pillole.dub.voices import DEFAULT_VOICES, compare_voices, sample_text
 from pillole.pipeline import STEP_NAMES, Pipeline, PipelineError, RunOutcome
 
 EXIT_FAILED = 1
 EXIT_STOPPED = 3
+
+NOISY_LOGGERS = ("httpx", "httpx2", "httpcore", "httpcore2", "google_genai", "google.genai")
 
 STATUS_LABELS = {
     "pending": "da fare",
@@ -130,6 +133,9 @@ def main(
     logging.basicConfig(
         level=logging.DEBUG if verbose else logging.INFO, format="%(levelname)s %(message)s"
     )
+    library_level = logging.INFO if verbose else logging.WARNING
+    for name in NOISY_LOGGERS:  # one line per HTTP call would hide the pipeline's own progress
+        logging.getLogger(name).setLevel(library_level)
 
 
 @app.command()
@@ -242,6 +248,38 @@ def render(
     except (PipelineError, WorkspaceError, StepFailed, DagError) as exc:
         _fail(str(exc))
     _report(outcome)
+
+
+@app.command()
+def voci(
+    webinar_id: IdArg,
+    voices: Annotated[
+        str | None, typer.Option("--voci", help="Voci da provare, es. Kore,Charon,Puck.")
+    ] = None,
+    text: Annotated[
+        str | None, typer.Option("--testo", help="Testo inglese da leggere (default: dal webinar).")
+    ] = None,
+    config: ConfigOpt = None,
+) -> None:
+    """Genera la stessa frase inglese con più voci, per scegliere quella del doppiaggio."""
+    pipeline = _pipeline(config, webinar_id)
+    names = [v.strip() for v in voices.split(",") if v.strip()] if voices else list(DEFAULT_VOICES)
+    sample = text or sample_text(pipeline.workspace(webinar_id).dub_timeline)
+    out = pipeline.output_root / webinar_id / "voci"
+    typer.echo(f'Testo: "{sample}"')
+    try:
+        results = compare_voices(pipeline.settings, names, sample, out)
+    except ConfigError as exc:
+        _fail(str(exc))
+    for r in results:
+        if r.path is not None and r.duration is not None:
+            typer.echo(f"  {r.voice:<10} {r.duration:4.1f} s   {r.path}")
+        else:
+            typer.echo(f"  {r.voice:<10} non disponibile: {r.error}")
+    current = pipeline.settings.gemini.tts_voice
+    typer.echo(f"Voce attuale: {current}. Per cambiarla scrivi in config.yaml, per esempio:")
+    typer.echo("  gemini: {tts_voice: Charon}")
+    typer.echo("Il prossimo `pillole run` rifà solo il doppiaggio e le pillole inglesi.")
 
 
 @blur_app.command("detect")

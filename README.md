@@ -42,7 +42,7 @@ segmentazione e blur).
    ```
 
    Per avere anche la versione inglese doppiata usa `--langs it,en`; con `--no-blur` salti il blur
-   (utile finché non serve). La voce inglese si cambia in `config.yaml` con `gemini: {tts_voice: …}`.
+   (utile finché non serve).
    Codespaces si ferma dopo 30 minuti senza tua attività e interrompe anche i comandi: alza il
    limite in GitHub → *Settings* → *Codespaces* → *Default idle timeout* (fino a 240 minuti).
    Se il run si interrompe, rilancia lo stesso comando: riparte dallo step in cui si era fermato
@@ -63,6 +63,17 @@ segmentazione e blur).
    Per correggere: `uv run pillole blur remove test-1 B0003`, `uv run pillole blur add test-1
    --text "Mario Rossi"`, poi `uv run pillole render test-1` e `uv run pillole blur check test-1`.
 7. **Le pillole** sono in `output/test-1/`, con `metadata.json` e `metadata.csv`.
+8. **Scegli la voce inglese**: questo comando legge le prime frasi del doppiaggio con 6 voci diverse e
+   salva un file per voce in `output/test-1/voci/` (scaricali e ascoltali).
+
+   ```bash
+   uv run pillole voci test-1
+   ```
+
+   Poi scrivi la voce scelta in `config.yaml`, per esempio `gemini: {tts_voice: Charon}`, e rilancia
+   `pillole run`: rifà solo il doppiaggio e le pillole inglesi.
+9. **Nomi dei file**: se hai pillole create prima di dicembre 2026 con il nome troncato a metà parola,
+   `uv run pillole render test-1 --force` le rigenera con il nome nuovo e cancella quelle vecchie.
 
 Il report e i video contengono dati personali: restano nelle cartelle `work/`, `input/` e
 `output/`, escluse da git. Non committarli e non condividerli.

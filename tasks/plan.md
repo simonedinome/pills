@@ -44,6 +44,10 @@ Each one needs an OK through plan approval, because several touch "ask first" it
       - Timings on 4 cores: `blur_detect` 2:39 and `blur_check` 2:30, for 1:48 of video.
       - That is about 1.5× the video duration per pass, over the ≤ 1× target, because each frame is dense with text (~3 s of OCR per frame).
       - On 8-core Codespaces it is still to be measured. If it is too slow, OCR only the changed tiles.
+20. **Polish after the first full run on Codespaces** (26-minute webinar, 4 pills in IT and EN with `--no-blur`):
+    - Library logs are silenced unless `--verbose`. The Google SDK logs as `httpx2`, which is now included, and onnxruntime warnings are hidden too.
+    - File names are shortened at whole words, without a trailing "e"/"di"/….
+    - New command `pillole voci <ID>` compares 6 Gemini voices on the webinar's first English sentences. All 6 were verified live; an unknown voice is reported, not fatal.
 19. **Dub** (Phase 6, live on the user's clip on 2026-12-02):
     - 15 sentences translated and voiced by Gemini (`gemini-3.8-flash` + `gemini-3.8-flash-tts`, voice `Kore`) in 29 s for about $0.02.
     - English came out shorter than Italian everywhere: no speed-up, no freeze.

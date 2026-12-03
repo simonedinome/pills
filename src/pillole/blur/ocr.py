@@ -47,8 +47,10 @@ class RapidOcrEngine:
 
     def read(self, image: np.ndarray) -> list[OcrLine]:
         if self._engine is None:
+            import onnxruntime  # type: ignore[import-untyped]
             from rapidocr import RapidOCR
 
+            onnxruntime.set_default_logger_severity(3)  # hide hardware-probe warnings on VMs
             self._engine = RapidOCR()
             logging.getLogger("RapidOCR").setLevel(logging.ERROR)  # RapidOCR() resets it to INFO
         result = self._engine(image)
