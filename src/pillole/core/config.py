@@ -59,7 +59,7 @@ class ElevenLabsSettings(_Section):
 class GeminiSettings(_Section):
     stt_model: str = "gemini-3.5-transcribe"
     tts_model: str = "gemini-3.8-flash-tts"
-    tts_voice: str = "Kore"
+    tts_voice: str = "Aoede"
     llm_model: str = "gemini-3.8-flash"
 
 
@@ -134,6 +134,29 @@ def _default_languages() -> list[Language]:
     return ["it", "en"]
 
 
+class GeminiPrices(_Section):
+    stt_per_ora_audio: float = Field(0.50, ge=0)
+    llm_input_per_mtoken: float = Field(0.30, ge=0)
+    llm_output_per_mtoken: float = Field(2.50, ge=0)
+    tts_output_per_mtoken: float = Field(10.0, ge=0)
+
+
+class AudioPrices(_Section):
+    stt_per_ora_audio: float = Field(1.0, ge=0)
+
+
+def _elevenlabs_prices() -> AudioPrices:
+    return AudioPrices(stt_per_ora_audio=0.40)
+
+
+class PricesSettings(_Section):
+    """USD list-price estimates used for costs and forecasts: put your contract's prices here."""
+
+    gemini: GeminiPrices = Field(default_factory=GeminiPrices)
+    azure: AudioPrices = Field(default_factory=AudioPrices)
+    elevenlabs: AudioPrices = Field(default_factory=_elevenlabs_prices)
+
+
 class FakeSettings(_Section):
     """Fixtures replayed by the `fake` providers (offline tests and demos)."""
 
@@ -167,6 +190,7 @@ class Settings(BaseSettings):
     blur: BlurSettings = Field(default_factory=BlurSettings)
     dub: DubSettings = Field(default_factory=DubSettings)
     render: RenderSettings = Field(default_factory=RenderSettings)
+    prezzi: PricesSettings = Field(default_factory=PricesSettings)
     fake: FakeSettings = Field(default_factory=FakeSettings)
 
     @classmethod

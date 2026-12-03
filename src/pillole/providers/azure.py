@@ -14,6 +14,7 @@ from typing import Any
 from pillole.core.config import ConfigError, Secrets, Settings
 from pillole.core.protocols import Transcription, Word
 from pillole.core.registry import register
+from pillole.core.usage import add as usage_add
 from pillole.providers._http import post_file
 
 log = logging.getLogger(__name__)
@@ -22,8 +23,6 @@ API_VERSION = "2025-10-15"
 MAX_AUDIO_BYTES = 250 * 1024 * 1024
 MAX_AUDIO_SECONDS = 2 * 3600
 TIMEOUT_SECONDS = 900.0
-# List-price estimate for cost tracking only; verify against current Azure pricing.
-ESTIMATED_USD_PER_AUDIO_HOUR = 1.0
 
 
 @register("stt", "azure")
@@ -34,6 +33,7 @@ class AzureTranscriber:
         self._key = secrets.require("azure_speech_key")
         self._region = settings.azure.region
         self._locale = settings.azure.stt_locale
+        self._price_per_hour = settings.prezzi.azure.stt_per_ora_audio
 
     @property
     def url(self) -> str:
@@ -59,7 +59,12 @@ class AzureTranscriber:
             data={"definition": json.dumps({"locales": [self._locale]})},
             timeout=TIMEOUT_SECONDS,
         )
-        return normalize_azure(raw, language)
+        result = normalize_azure(raw, language)
+        cost = result.duration / 3600 * self._price_per_hour
+        usage_add("stt_calls")
+        usage_add("stt_audio_seconds", result.duration)
+        usage_add("cost_usd", cost)
+        return result.model_copy(update={"cost_usd": cost})
 
 
 def normalize_azure(raw: dict[str, Any], language: str) -> Transcription:
@@ -86,7 +91,6 @@ def normalize_azure(raw: dict[str, Any], language: str) -> Transcription:
         language=language,
         duration=duration,
         words=words,
-        cost_usd=duration / 3600 * ESTIMATED_USD_PER_AUDIO_HOUR,
     )
 
 

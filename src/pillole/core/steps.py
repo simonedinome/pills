@@ -18,6 +18,7 @@ from typing import Any, Literal
 
 from pillole.core.config import Settings
 from pillole.core.state import State, StepRecord, utcnow
+from pillole.core.usage import collect as collect_usage
 from pillole.core.workspace import Workspace
 
 _CHUNK = 1 << 20
@@ -56,6 +57,7 @@ class StepContext:
 @dataclass(frozen=True)
 class StepResult:
     cost_usd: float = 0.0
+    details: dict[str, Any] = field(default_factory=dict)  # figures for the run log, no PII
 
 
 def _always(_: StepContext) -> bool:
@@ -224,19 +226,22 @@ class Runner:
         self._save()
         start = time.monotonic()
         try:
-            result = step.run(self._ctx) or StepResult()
+            with collect_usage() as used:
+                result = step.run(self._ctx) or StepResult()
         except StepNotImplemented:
             rec.status, rec.started_at, rec.pid, rec.host = "pending", None, None, None
             self._save()
             raise
         except Exception as exc:
             rec.status, rec.error, rec.pid, rec.host = "failed", str(exc), None, None
+            rec.usage, rec.cost_usd = dict(used), used.get("cost_usd", 0.0)  # spent anyway
             rec.finished_at, rec.duration_seconds = utcnow(), time.monotonic() - start
             self._save()
             if isinstance(exc, StepFailed):
                 raise
             raise StepFailed(step.name, str(exc)) from exc
-        rec.cost_usd = result.cost_usd
+        rec.usage, rec.details = dict(used), result.details
+        rec.cost_usd = used.get("cost_usd", result.cost_usd)
         rec.duration_seconds = time.monotonic() - start
         self._finish(rec, "done", fp)
 
@@ -244,6 +249,7 @@ class Runner:
         rec.status, rec.pid, rec.host = status, None, None
         if status == "skipped":  # nothing ran: drop figures left by an earlier run
             rec.duration_seconds, rec.cost_usd, rec.started_at = None, 0.0, None
+            rec.usage, rec.details = {}, {}
         rec.fingerprint = fp
         rec.finished_at = utcnow()
         self._save()

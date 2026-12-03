@@ -11,12 +11,11 @@ from typing import Any
 from pillole.core.config import Secrets, Settings
 from pillole.core.protocols import Transcription, Word
 from pillole.core.registry import register
+from pillole.core.usage import add as usage_add
 from pillole.providers._http import post_file
 
 STT_URL = "https://api.elevenlabs.io/v1/speech-to-text"
 TIMEOUT_SECONDS = 900.0
-# List-price estimate for cost tracking only; verify against current ElevenLabs pricing.
-ESTIMATED_USD_PER_AUDIO_HOUR = 0.40
 
 
 @register("stt", "elevenlabs")
@@ -26,6 +25,7 @@ class ElevenLabsTranscriber:
     def __init__(self, settings: Settings, secrets: Secrets) -> None:
         self._key = secrets.require("elevenlabs_api_key")
         self._model = settings.elevenlabs.stt_model
+        self._price_per_hour = settings.prezzi.elevenlabs.stt_per_ora_audio
 
     def transcribe(self, audio: Path, language: str) -> Transcription:
         raw = post_file(
@@ -45,7 +45,12 @@ class ElevenLabsTranscriber:
             },
             timeout=TIMEOUT_SECONDS,
         )
-        return normalize_elevenlabs(raw, language)
+        result = normalize_elevenlabs(raw, language)
+        cost = result.duration / 3600 * self._price_per_hour
+        usage_add("stt_calls")
+        usage_add("stt_audio_seconds", result.duration)
+        usage_add("cost_usd", cost)
+        return result.model_copy(update={"cost_usd": cost})
 
 
 def normalize_elevenlabs(raw: dict[str, Any], language: str) -> Transcription:
@@ -61,5 +66,4 @@ def normalize_elevenlabs(raw: dict[str, Any], language: str) -> Transcription:
         language=language,
         duration=duration,
         words=words,
-        cost_usd=duration / 3600 * ESTIMATED_USD_PER_AUDIO_HOUR,
     )

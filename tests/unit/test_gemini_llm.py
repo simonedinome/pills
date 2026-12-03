@@ -90,3 +90,17 @@ def test_permanent_and_exhausted() -> None:
     with pytest.raises(StepFailed, match="4 tentativi"):
         llm.complete("p")
     assert len(models.calls) == 4
+
+
+def test_cost_follows_prices_in_config_and_is_recorded_as_usage() -> None:
+    from pillole.core.usage import collect
+
+    models = FakeModels([_ok("{}")])
+    prices = {"llm_input_per_mtoken": 1.0, "llm_output_per_mtoken": 10.0}
+    settings = Settings.load(overrides={"prezzi": {"gemini": prices}})
+    llm = GeminiLlm(settings, Secrets(_env_file=None), client=FakeClient(models))
+    with collect() as used:
+        out = llm.complete("p")
+    assert out.cost_usd == pytest.approx(1.0 + 1.0)  # 1M in × $1 + 0.1M out × $10
+    assert used == {"llm_calls": 1, "llm_input_tokens": 1_000_000, "llm_output_tokens": 100_000,
+                    "cost_usd": pytest.approx(2.0)}  # fmt: skip

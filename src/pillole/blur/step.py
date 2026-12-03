@@ -97,7 +97,17 @@ def run(ctx: StepContext) -> StepResult:
     manifest.save(ws.blur_manifest)
     enabled = sum(i.enabled for i in manifest.items)
     log.info("blur: %d elementi nel manifest (%d attivi)", len(manifest.items), enabled)
-    return StepResult(cost_usd=float(getattr(classifier, "cost_usd", 0.0)))
+    by_category: dict[str, int] = {}
+    for item in manifest.items:
+        by_category[item.category] = by_category.get(item.category, 0) + 1
+    details = {
+        "ocr_engine": blur.ocr_engine, "classifier": classifier.name, "model": model,
+        "frames_analysed": len(frames),
+        "distinct_lines": len({line.text for f in frames for line in f.lines}),
+        "detections": len(detections), "items": len(manifest.items), "items_enabled": enabled,
+        "items_by_category": by_category,
+    }  # fmt: skip
+    return StepResult(cost_usd=float(getattr(classifier, "cost_usd", 0.0)), details=details)
 
 
 def run_check(ctx: StepContext) -> StepResult:
@@ -119,4 +129,6 @@ def run_check(ctx: StepContext) -> StepResult:
             f"{len(report.leaks)} dati personali ancora leggibili nelle pillole: "
             f"vedi {ws.blur_report} (poi `pillole blur add` / `pillole render`).",
         )
-    return StepResult(cost_usd=float(getattr(classifier, "cost_usd", 0.0)))
+    details = {"files": len(report.checked_files), "leaks": len(report.leaks),
+               "accepted": len(report.accepted)}  # fmt: skip
+    return StepResult(cost_usd=float(getattr(classifier, "cost_usd", 0.0)), details=details)

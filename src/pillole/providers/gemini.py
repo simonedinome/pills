@@ -26,6 +26,7 @@ from pillole.core.config import Secrets, Settings
 from pillole.core.protocols import LlmResponse, Synthesis, Transcription, Word
 from pillole.core.registry import register
 from pillole.core.retry import ProviderError, TransientError, retry
+from pillole.core.usage import add as usage_add
 from pillole.transcribe.audio import audio_duration, slice_audio
 
 log = logging.getLogger(__name__)
@@ -36,13 +37,8 @@ CHUNK_SECONDS = 600.0
 OVERLAP_SECONDS = 5.0
 SEAM_TOLERANCE = 0.3
 DUPLICATE_WINDOW = 0.3
-# List-price estimates for cost tracking only; verify against current Gemini pricing.
-ESTIMATED_USD_PER_AUDIO_HOUR = 0.50
-ESTIMATED_USD_PER_M_INPUT_TOKENS = 0.30
-ESTIMATED_USD_PER_M_OUTPUT_TOKENS = 2.50
 LLM_TEMPERATURE = 0.2
-ESTIMATED_USD_PER_M_AUDIO_OUTPUT_TOKENS = 10.0
-DEFAULT_TTS_VOICE = "Kore"
+DEFAULT_TTS_VOICE = "Aoede"
 
 _OFFSET = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*s?\s*$")
 
@@ -62,6 +58,7 @@ class GeminiLlm:
 
     def __init__(self, settings: Settings, secrets: Secrets, client: Any | None = None) -> None:
         self.model = settings.gemini.llm_model
+        self._prices = settings.prezzi.gemini
         self._client: Any = client or make_client(secrets)
 
     def complete(
@@ -88,12 +85,17 @@ class GeminiLlm:
                 if usage
                 else 0
             )
+            cost = (tokens_in * self._prices.llm_input_per_mtoken
+                    + tokens_out * self._prices.llm_output_per_mtoken) / 1e6  # fmt: skip
+            usage_add("llm_calls")
+            usage_add("llm_input_tokens", tokens_in)
+            usage_add("llm_output_tokens", tokens_out)
+            usage_add("cost_usd", cost)
             return LlmResponse(
                 text=response.text or "",
                 input_tokens=tokens_in,
                 output_tokens=tokens_out,
-                cost_usd=tokens_in / 1e6 * ESTIMATED_USD_PER_M_INPUT_TOKENS
-                + tokens_out / 1e6 * ESTIMATED_USD_PER_M_OUTPUT_TOKENS,
+                cost_usd=cost,
             )
 
         return retry(call, step=f"llm/{self.name}")
@@ -108,6 +110,7 @@ class GeminiSynthesizer:
     def __init__(self, settings: Settings, secrets: Secrets, client: Any | None = None) -> None:
         self.model = settings.gemini.tts_model
         self.voice = settings.gemini.tts_voice or DEFAULT_TTS_VOICE
+        self._prices = settings.prezzi.gemini
         self._client: Any = client or make_client(secrets)
 
     def synthesize(self, text: str, out: Path) -> Synthesis:
@@ -138,10 +141,13 @@ class GeminiSynthesizer:
 
         data, mime, tokens = retry(call, step="dub")
         write_wav(data, mime, out)
-        return Synthesis(
-            path=out, duration=wav_duration(out),
-            cost_usd=tokens / 1e6 * ESTIMATED_USD_PER_M_AUDIO_OUTPUT_TOKENS,
-        )  # fmt: skip
+        cost = tokens * self._prices.tts_output_per_mtoken / 1e6
+        duration = wav_duration(out)
+        usage_add("tts_calls")
+        usage_add("tts_output_tokens", tokens)
+        usage_add("tts_audio_seconds", duration)
+        usage_add("cost_usd", cost)
+        return Synthesis(path=out, duration=duration, cost_usd=cost)
 
 
 def write_wav(data: bytes, mime: str, out: Path) -> None:
@@ -177,6 +183,7 @@ class GeminiTranscriber:
 
     def __init__(self, settings: Settings, secrets: Secrets, client: Any | None = None) -> None:
         self._model = settings.gemini.stt_model
+        self._price_per_hour = settings.prezzi.gemini.stt_per_ora_audio
         self._client: Any = client or make_client(secrets)
 
     def transcribe(self, audio: Path, language: str) -> Transcription:
@@ -191,12 +198,16 @@ class GeminiTranscriber:
                     Word(text=w.text, start=w.start + start, end=w.end + start) for w in words
                 ]
                 chunks.append(Chunk(start, length, shifted))
+        cost = duration / 3600 * self._price_per_hour
+        usage_add("stt_audio_seconds", duration)
+        usage_add("stt_calls", len(chunks))
+        usage_add("cost_usd", cost)
         return Transcription(
             provider=self.name,
             language=language,
             duration=duration,
             words=merge_chunks(chunks),
-            cost_usd=duration / 3600 * ESTIMATED_USD_PER_AUDIO_HOUR,
+            cost_usd=cost,
         )
 
     def _chunk(self, path: Path, language: str) -> list[Word]:

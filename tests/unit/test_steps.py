@@ -216,3 +216,26 @@ def test_skipped_step_shows_no_old_duration(tmp_path: Path) -> None:
     g.runner().run()
     rec = State.load(g.ws.state).steps["c"]
     assert rec.status == "skipped" and rec.duration_seconds is None and rec.cost_usd == 0
+
+
+def test_usage_and_details_are_recorded_even_when_a_step_fails(tmp_path: Path) -> None:
+    from pillole.core import usage
+
+    def spend(ctx: StepContext) -> StepResult:
+        usage.add("llm_calls")
+        usage.add("cost_usd", 0.25)
+        return StepResult(details={"pills": 3})
+
+    def spend_then_fail(ctx: StepContext) -> StepResult:
+        usage.add("cost_usd", 0.5)
+        raise RuntimeError("boom")
+
+    ws = Workspace(tmp_path / "work", "w").ensure()
+    ctx = StepContext(ws, Settings.load())
+    with pytest.raises(StepFailed):
+        Runner([StepDef("ok", spend), StepDef("ko", spend_then_fail, ("ok",))], ctx).run()
+    state = State.load(ws.state)
+    ok, ko = state.steps["ok"], state.steps["ko"]
+    assert ok.usage == {"llm_calls": 1, "cost_usd": 0.25} and ok.details == {"pills": 3}
+    assert ok.cost_usd == 0.25
+    assert ko.status == "failed" and ko.cost_usd == 0.5  # money spent before the failure

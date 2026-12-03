@@ -12,6 +12,7 @@ import numpy as np
 from pillole.core.config import ConfigError, Secrets, Settings
 from pillole.core.protocols import LlmResponse, Synthesis, Transcription, Word
 from pillole.core.registry import register
+from pillole.core.usage import add as usage_add
 
 SAMPLE_RATE = 16_000
 
@@ -29,6 +30,8 @@ class FakeTranscriber:
         data = json.loads(self._fixture.read_text(encoding="utf-8"))
         words = [Word.model_validate(w) for w in data["words"]]
         duration = float(data.get("duration", words[-1].end if words else 0.0))
+        usage_add("stt_calls")
+        usage_add("stt_audio_seconds", duration)
         return Transcription(provider=self.name, language=language, duration=duration, words=words)
 
 
@@ -53,6 +56,7 @@ class FakeLlm:
         if not self._responses:
             raise ConfigError("Provider LLM 'fake': risposte registrate esaurite.")
         item = self._responses.pop(0)
+        usage_add("llm_calls")
         text = item if isinstance(item, str) else json.dumps(item, ensure_ascii=False)
         return LlmResponse(text=text)
 
@@ -76,4 +80,6 @@ class FakeSynthesizer:
             wav.setframerate(SAMPLE_RATE)
             tone = (np.sin(2 * np.pi * 220 * np.arange(frames) / SAMPLE_RATE) * 3000).astype("<i2")
             wav.writeframes(tone.tobytes())
+        usage_add("tts_calls")
+        usage_add("tts_audio_seconds", frames / SAMPLE_RATE)
         return Synthesis(path=out, duration=frames / SAMPLE_RATE)

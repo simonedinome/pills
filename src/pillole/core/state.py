@@ -27,6 +27,8 @@ class StepRecord(BaseModel):
     duration_seconds: float | None = None
     cost_usd: float = 0.0
     error: str | None = None
+    usage: dict[str, float] = Field(default_factory=dict)  # API calls, seconds, tokens, cost
+    details: dict[str, Any] = Field(default_factory=dict)  # step figures, never personal data
     pid: int | None = None  # process running the step, while status is "running"
     host: str | None = None
 

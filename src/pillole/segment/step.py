@@ -13,4 +13,13 @@ def run(ctx: StepContext) -> StepResult:
     transcript = Transcript.load(ws.transcript)
     segments, cost = segment(transcript, ctx.settings.segment, registry.llm(ctx.settings))
     segments.save(ws.segments)
-    return StepResult(cost_usd=cost)
+    by_type: dict[str, int] = {}
+    for seg in segments.segments:
+        by_type[seg.type] = by_type.get(seg.type, 0) + 1
+    details = {
+        "model": segments.model, "segments": len(segments.segments), "by_type": by_type,
+        "pills": len(segments.pillole),
+        "pill_minutes": round(sum(s.duration for s in segments.pillole) / 60, 2),
+        "pill_seconds": [round(s.duration, 1) for s in segments.pillole],
+    }  # fmt: skip
+    return StepResult(cost_usd=cost, details=details)

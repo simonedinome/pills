@@ -22,4 +22,8 @@ def run(ctx: StepContext) -> StepResult:
     if not transcript.words:
         raise StepFailed("transcribe", f"il provider '{raw.provider}' non ha restituito parole.")
     transcript.save(ws.transcript)
-    return StepResult(cost_usd=raw.cost_usd)
+    details = {
+        "provider": raw.provider, "audio_minutes": round(raw.duration / 60, 2),
+        "words": len(transcript.words), "sentences": len(transcript.sentences),
+    }  # fmt: skip
+    return StepResult(cost_usd=raw.cost_usd, details=details)

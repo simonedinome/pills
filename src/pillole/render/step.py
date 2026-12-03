@@ -96,4 +96,9 @@ def run(ctx: StepContext) -> StepResult:
     if not cuts:
         log.warning("render: nessun segmento esportabile in segments.json")
     write_metadata(out, ws.webinar_id, rows)
-    return StepResult()
+    files = [{"file": r.file, "seconds": r.duration,
+              "mb": round((out / r.file).stat().st_size / 2**20, 1)} for r in rows]  # fmt: skip
+    minutes = round(sum(r.duration for r in rows) / 60, 2)
+    return StepResult(
+        details={"files": files, "blur": settings.blur.enabled, "output_minutes": minutes}
+    )

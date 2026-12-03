@@ -73,7 +73,7 @@ def test_gemini_tts_request_and_output(tmp_path: Path, monkeypatch: pytest.Monke
     assert result.duration == pytest.approx(2.0) and result.cost_usd > 0
     cfg = models.calls[-1]["config"]
     assert cfg.response_modalities == ["AUDIO"]
-    assert cfg.speech_config.voice_config.prebuilt_voice_config.voice_name == "Kore"
+    assert cfg.speech_config.voice_config.prebuilt_voice_config.voice_name == "Aoede"
     assert cfg.speech_config.language_code == "en-US"
     assert models.calls[-1]["model"] == "gemini-3.8-flash-tts"
     bad = genai_errors.APIError(400, {"error": {"message": "no", "status": "S"}})

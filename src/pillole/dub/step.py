@@ -33,7 +33,7 @@ def run(ctx: StepContext) -> StepResult:
     cuts = plan_cuts(segments, transcript, source.duration, settings.render)
     if not cuts:
         Timeline().save(ws.dub_timeline)
-        return StepResult()
+        return StepResult(details={"pills": 0})
     llm, tts = registry.llm(settings), registry.synthesizer(settings)
     ocr = _ocr_lines(ctx)
     timeline, cost = Timeline(), 0.0
@@ -59,4 +59,12 @@ def run(ctx: StepContext) -> StepResult:
                  cut.pillola, len(pill.items), stretched, pill.total_freeze)  # fmt: skip
         timeline.pills.append(pill)
     timeline.save(ws.dub_timeline)
-    return StepResult(cost_usd=cost)
+    items = [i for p in timeline.pills for i in p.items]
+    details = {
+        "llm_model": str(getattr(llm, "model", llm.name)), "tts": tts.name,
+        "voice": str(getattr(tts, "voice", "")), "pills": len(timeline.pills),
+        "sentences": len(items), "stretched": sum(i.stretch > 1.0 for i in items),
+        "freeze_seconds": round(sum(p.total_freeze for p in timeline.pills), 2),
+        "en_speech_seconds": round(sum(i.clip_duration / i.stretch for i in items), 1),
+    }  # fmt: skip
+    return StepResult(cost_usd=cost, details=details)
