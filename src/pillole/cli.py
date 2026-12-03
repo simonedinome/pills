@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
-import logging
+import shlex
+import sys
 from pathlib import Path
 from typing import Annotated, Any, NoReturn
 
 import typer
 
 from pillole.blur.commands import BlurError, BlurReview
+from pillole.core import progress
 from pillole.core.artifacts import ArtifactError
 from pillole.core.config import ConfigError, Settings
+from pillole.core.estimate import table
+from pillole.core.probe import ProbeError
 from pillole.core.state import utcnow
 from pillole.core.steps import DagError, StepFailed
 from pillole.core.timeparse import TimeFormatError, format_duration, parse_time
@@ -20,8 +24,6 @@ from pillole.pipeline import STEP_NAMES, Pipeline, PipelineError, RunOutcome
 
 EXIT_FAILED = 1
 EXIT_STOPPED = 3
-
-NOISY_LOGGERS = ("httpx", "httpx2", "httpcore", "httpcore2", "google_genai", "google.genai")
 
 STATUS_LABELS = {
     "pending": "da fare",
@@ -87,7 +89,9 @@ def _pipeline(
     try:
         stored = Pipeline(Settings.load(config)).stored_overrides(webinar_id)
         merged = _merge(stored, overrides or {})
-        return Pipeline(Settings.load(config, merged), cli_overrides=merged)
+        command = shlex.join(["pillole", *sys.argv[1:]])
+        return Pipeline(Settings.load(config, merged), cli_overrides=merged, command=command,
+                        progress=progress.reporter())  # fmt: skip
     except (ConfigError, WorkspaceError, ArtifactError) as exc:
         _fail(str(exc))
 
@@ -130,12 +134,7 @@ def main(
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Log dettagliati.")] = False,
 ) -> None:
     """Pillole: webinar → pillole video."""
-    logging.basicConfig(
-        level=logging.DEBUG if verbose else logging.INFO, format="%(levelname)s %(message)s"
-    )
-    library_level = logging.INFO if verbose else logging.WARNING
-    for name in NOISY_LOGGERS:  # one line per HTTP call would hide the pipeline's own progress
-        logging.getLogger(name).setLevel(library_level)
+    progress.setup_terminal(verbose)
 
 
 @app.command()
@@ -205,6 +204,28 @@ def status(webinar_id: IdArg, config: ConfigOpt = None) -> None:
     typer.echo(f"{'TOTALE':<12} {'':<22} {'':>8} {'$' + format(total, '.2f'):>9}")
     if in_progress:
         typer.echo("Elaborazione in corso: rilancia `pillole status` più tardi.")
+
+
+@app.command()
+def stima(
+    video: Annotated[Path, typer.Argument(help="Video del webinar (mp4).")],
+    blur: Annotated[
+        bool | None, typer.Option("--blur/--no-blur", help="Con o senza blur (default: config).")
+    ] = None,
+    langs: Annotated[str | None, typer.Option(help="Lingue, es. it,en")] = None,
+    config: ConfigOpt = None,
+) -> None:
+    """Stima tempi e costi di un run completo, senza chiamare alcun servizio."""
+    try:
+        pipeline = Pipeline(Settings.load(config, _overrides(blur, langs)))
+        fc = pipeline.estimate_video(video)
+    except (ConfigError, PipelineError, ProbeError) as exc:
+        _fail(str(exc))
+    for line in table(fc, f"Stima per {video.name}"):
+        typer.echo(line)
+    typer.echo("Costi in USD con i prezzi di `prezzi:` in config.yaml; tempi su questa macchina.")
+    if not any(s.basis != "predefinito" for s in fc.steps):
+        typer.echo("Nessun run precedente: tempi indicativi, si affinano dopo il primo run.")
 
 
 @app.command()

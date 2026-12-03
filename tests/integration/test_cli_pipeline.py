@@ -168,3 +168,39 @@ def test_status_tells_running_from_interrupted(sample_video: Path) -> None:
     state.save(path)
     dead = runner.invoke(app, ["status", "w4"]).output
     assert "interrotto" in dead and "Elaborazione in corso" not in dead
+
+
+def test_stima_reads_only_the_video(sample_video: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from pillole.core import registry
+
+    def boom(*_: object, **__: object) -> None:
+        raise AssertionError("pillole stima non deve chiamare alcun provider")
+
+    for name in ("create", "transcriber", "synthesizer", "llm", "pii_classifier"):
+        monkeypatch.setattr(registry, name, boom)
+    result = runner.invoke(app, ["stima", str(sample_video), "--no-blur", "--langs", "it,en"])
+    assert result.exit_code == 0, result.output
+    rows = [line.split()[0] for line in result.output.splitlines()]
+    assert {"transcribe", "segment", "dub", "render", "TOTALE"} <= set(rows)
+    assert "blur_detect" not in rows
+    assert not Path("work").exists()
+
+
+def test_stima_missing_video() -> None:
+    result = runner.invoke(app, ["stima", "nope.mp4"])
+    assert result.exit_code == 1
+    assert "Video non trovato" in result.output
+
+
+def test_run_logs_the_forecast_and_records_history(
+    sample_video: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from pillole.core import estimate
+
+    monkeypatch.setattr(estimate, "MIN_UNITS", 0.0)
+    caplog.set_level("INFO")
+    result = runner.invoke(app, ["run", str(sample_video), "--webinar-id", "w1", "--no-blur"])
+    assert result.exit_code == 0, result.output
+    assert any(r.getMessage().startswith("Stima (video") for r in caplog.records)
+    entries = json.loads(Path("work/stime.json").read_text())["entries"]
+    assert [e["step"] for e in entries] == ["probe", "transcribe", "segment", "dub", "render"]

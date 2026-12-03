@@ -47,12 +47,14 @@ def render_clip(
     frame_filter: FrameFilter | None = None,
     audio: Path | None = None,
     freezes: Sequence[tuple[float, float]] = (),
+    on_progress: Callable[[float], None] | None = None,
 ) -> None:
     """Write [start, end) of `video` to `out` (H.264 + AAC, faststart), atomically.
 
     `audio` replaces the source soundtrack (EN dub). Each `(source_t, seconds)` in `freezes`
     holds the frame shown at `source_t` for `seconds` (filtered first, so it stays blurred);
-    the output is longer than the source range by their total.
+    the output is longer than the source range by their total. `on_progress` gets the seconds
+    of the source range written so far, once per frame.
     """
     if shutil.which("ffmpeg") is None:
         raise RenderError("ffmpeg non trovato.")
@@ -105,6 +107,8 @@ def render_clip(
                     enc.stdin.write(chunk)
                     last = chunk
                     k += 1
+                    if on_progress is not None:
+                        on_progress(k / fps)
                 while pending and last:  # freezes at the very end of the range
                     enc.stdin.write(last * pending.pop(0)[1])
             except BrokenPipeError:

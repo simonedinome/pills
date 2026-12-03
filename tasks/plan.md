@@ -44,6 +44,14 @@ Each one needs an OK through plan approval, because several touch "ask first" it
       - Timings on 4 cores: `blur_detect` 2:39 and `blur_check` 2:30, for 1:48 of video.
       - That is about 1.5× the video duration per pass, over the ≤ 1× target, because each frame is dense with text (~3 s of OCR per frame).
       - On 8-core Codespaces it is still to be measured. If it is too slow, OCR only the changed tiles.
+21. **Run log, forecast and progress** (requested before the PR is ready, 2026-12-03):
+    - Every run that executes steps writes `work/<ID>/logs/<AAAAMMGG-HHMMSS>.log` (pillole at DEBUG, libraries at INFO, with timestamps) and a `.json` summary rewritten after each step: command, outcome, versions, machine, video, settings, forecast, per-step usage/cost/details, totals, outputs. No transcript or on-screen text goes in either.
+    - Library lines reach the terminal only with `--verbose`: a filter on the console handler, so the file still gets them.
+    - Prices live in `prezzi:` (USD); providers price their own usage from there.
+    - Forecast = fixed part + rate × unit (video, pill or output minutes), with starting rates measured on 4 cores. Each completed step appends its real rate to `work/stime.json`; the forecast uses the median of the last 10 runs with the same providers and models.
+    - `pillole stima <video>` reads the video with ffprobe only. A run prints the same table at the start and "stima → reale" at the end.
+    - Progress: rich bars when stderr is a terminal, otherwise a line every 30 s (which also goes to the run log). Instrumented: Gemini STT chunks, OCR, dub sentences, render frames, leak check; untracked steps move against their forecast. `blur/progress.py` is gone.
+    - English voice default: Aoede, chosen by the user from `pillole voci`.
 20. **Polish after the first full run on Codespaces** (26-minute webinar, 4 pills in IT and EN with `--no-blur`):
     - Library logs are silenced unless `--verbose`. The Google SDK logs as `httpx2`, which is now included, and onnxruntime warnings are hidden too.
     - File names are shortened at whole words, without a trailing "e"/"di"/….

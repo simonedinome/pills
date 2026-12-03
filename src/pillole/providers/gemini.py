@@ -22,6 +22,7 @@ from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
 
+from pillole.core import progress
 from pillole.core.config import Secrets, Settings
 from pillole.core.protocols import LlmResponse, Synthesis, Transcription, Word
 from pillole.core.registry import register
@@ -189,8 +190,10 @@ class GeminiTranscriber:
     def transcribe(self, audio: Path, language: str) -> Transcription:
         duration = audio_duration(audio)
         chunks: list[Chunk] = []
-        with tempfile.TemporaryDirectory(dir=audio.parent) as tmp:
-            for i, (start, length) in enumerate(plan_chunks(duration)):
+        plan = plan_chunks(duration)
+        with (tempfile.TemporaryDirectory(dir=audio.parent) as tmp,
+              progress.task("trascrizione", len(plan), "blocchi da 10 min") as bar):  # fmt: skip
+            for i, (start, length) in enumerate(plan):
                 part = slice_audio(audio, start, length, Path(tmp) / f"chunk{i:03d}.flac")
                 words = retry(partial(self._chunk, part, language), step="transcribe")
                 _warn_if_truncated(i, words, length)
@@ -198,6 +201,7 @@ class GeminiTranscriber:
                     Word(text=w.text, start=w.start + start, end=w.end + start) for w in words
                 ]
                 chunks.append(Chunk(start, length, shifted))
+                bar.advance()
         cost = duration / 3600 * self._price_per_hour
         usage_add("stt_audio_seconds", duration)
         usage_add("stt_calls", len(chunks))

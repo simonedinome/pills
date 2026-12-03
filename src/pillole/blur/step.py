@@ -17,11 +17,10 @@ from pillole.blur.ocr import (
     read_cache,
     video_signature,
 )
-from pillole.blur.progress import Progress
 from pillole.blur.report import write_report
 from pillole.blur.sampler import analysed_frames, decode
 from pillole.blur.track import track
-from pillole.core import registry
+from pillole.core import progress, registry
 from pillole.core.config import BlurSettings
 from pillole.core.probe import SourceInfo
 from pillole.core.steps import StepContext, StepFailed, StepResult
@@ -55,14 +54,15 @@ def ocr_video(
         log.info("blur: riprendo l'OCR da %s (%d frame già analizzati)",
                  _clock(start), len(cache.frames))  # fmt: skip
     engine = make_engine(blur.ocr_engine)
-    progress = Progress("OCR", source.duration, start, len(cache.frames))
     started = time.monotonic()
     decoded = decode(video, blur.motion_fps, source.width, source.height, start=start)
     try:
-        for frame in analysed_frames(decoded, blur.sample_fps, blur.motion_fps,
-                                     first_index=first_index, resume=start > 0,
-                                     on_frame=progress.update):  # fmt: skip
-            cache.append(OcrFrame(t=round(frame.t, 3), lines=engine.read(frame.image)))
+        with progress.task("OCR del video", source.duration, "s") as bar:
+            bar.resume_from(start)
+            for frame in analysed_frames(decoded, blur.sample_fps, blur.motion_fps,
+                                         first_index=first_index, resume=start > 0,
+                                         on_frame=bar.follow()):  # fmt: skip
+                cache.append(OcrFrame(t=round(frame.t, 3), lines=engine.read(frame.image)))
     finally:
         cache.close()
     cache.finish()

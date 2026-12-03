@@ -86,6 +86,10 @@ class Workspace:
     def dub_clips(self) -> Path:
         return self.dub_dir / "clips"
 
+    @property
+    def logs(self) -> Path:
+        return self.dir / "logs"
+
     def exists(self) -> bool:
         return self.dir.is_dir()
 

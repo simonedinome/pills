@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from pillole.blur.ocr import read_cache
-from pillole.core import registry
+from pillole.core import progress, registry
 from pillole.core.probe import SourceInfo
 from pillole.core.steps import StepContext, StepResult
 from pillole.dub.synth import synthesize_all
@@ -37,15 +37,21 @@ def run(ctx: StepContext) -> StepResult:
     llm, tts = registry.llm(settings), registry.synthesizer(settings)
     ocr = _ocr_lines(ctx)
     timeline, cost = Timeline(), 0.0
-    for cut in cuts:
+    spans = [transcript.sentences[c.segment.start_sentence_id : c.segment.end_sentence_id + 1]
+             for c in cuts]  # fmt: skip
+    # half of each sentence's share is its translation, half its synthesis
+    bar = progress.task("doppiaggio", sum(len(s) for s in spans))
+    for n, (cut, sentences) in enumerate(zip(cuts, spans, strict=True), start=1):
         seg = cut.segment
-        sentences = transcript.sentences[seg.start_sentence_id : seg.end_sentence_id + 1]
+        bar.label = f"doppiaggio pillola {n}/{len(cuts)}: traduzione"
         texts, c1 = translate(
             sentences, llm, glossary=list(settings.dub.glossary),
             screen_labels=screen_labels(ocr, cut.start, cut.end),
             keep_labels=settings.dub.keep_ui_labels_original,
         )  # fmt: skip
-        clips, c2 = synthesize_all(texts, tts, ws.dub_clips)
+        bar.advance(len(sentences) / 2)
+        bar.label = f"doppiaggio pillola {n}/{len(cuts)}: sintesi vocale"
+        clips, c2 = synthesize_all(texts, tts, ws.dub_clips, on_clip=lambda: bar.advance(0.5))
         cost += c1 + c2
         pill = plan_pill(
             segment_id=seg.id, pillola=cut.pillola, cut_start=cut.start, cut_end=cut.end,
@@ -58,6 +64,7 @@ def run(ctx: StepContext) -> StepResult:
         log.info("dub: pillola %d, %d frasi, %d accelerate, %.1f s di fermo immagine",
                  cut.pillola, len(pill.items), stretched, pill.total_freeze)  # fmt: skip
         timeline.pills.append(pill)
+    bar.close()
     timeline.save(ws.dub_timeline)
     items = [i for p in timeline.pills for i in p.items]
     details = {

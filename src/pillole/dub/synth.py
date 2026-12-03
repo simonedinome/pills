@@ -8,6 +8,7 @@ import os
 import subprocess
 import tempfile
 import wave
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,13 +53,20 @@ def trim_to_clip(raw: Path, out: Path) -> None:
 
 
 def synthesize_all(
-    texts: dict[int, str], synth: Synthesizer, clips_dir: Path
-) -> tuple[dict[int, Clip], float]:
-    """One clip per sentence id; existing clips are reused (resume after interruption)."""
+    texts: dict[int, str], synth: Synthesizer, clips_dir: Path,
+    on_clip: Callable[[], None] | None = None,
+) -> tuple[dict[int, Clip], float]:  # fmt: skip
+    """One clip per sentence id; existing clips are reused (resume after interruption).
+
+    `on_clip` is called once per sentence, reused clips included (progress reporting).
+    """
     clips_dir.mkdir(parents=True, exist_ok=True)
     names = {sid: clip_name(text, synth) for sid, text in texts.items()}
     todo = {name: texts[sid] for sid, name in names.items() if not (clips_dir / name).exists()}
     cost = 0.0
+    if on_clip is not None:
+        for _ in range(len(names) - len(todo)):
+            on_clip()
 
     def make(item: tuple[str, str]) -> float:
         name, text = item
@@ -66,6 +74,8 @@ def synthesize_all(
             raw = Path(tmp) / "raw.wav"
             result = synth.synthesize(text, raw)
             trim_to_clip(raw, clips_dir / name)
+        if on_clip is not None:
+            on_clip()
         return result.cost_usd
 
     if todo:

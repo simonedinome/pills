@@ -5,16 +5,30 @@ Step graph: probe → transcribe → segment → dub → render → blur_check, 
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from pillole.blur import step as blur_step
+from pillole.core import estimate
 from pillole.core.config import Settings
-from pillole.core.probe import probe
+from pillole.core.estimate import Forecast, History, HistoryRecorder, Units
+from pillole.core.probe import SourceInfo, probe
+from pillole.core.progress import Reporter
+from pillole.core.runlog import (
+    OUTCOME_DONE,
+    OUTCOME_FAILED,
+    OUTCOME_INTERRUPTED,
+    OUTCOME_STOPPED,
+    RunLog,
+)
 from pillole.core.state import State
 from pillole.core.steps import (
+    Listeners,
+    RunListener,
     Runner,
     StepContext,
     StepDef,
@@ -26,7 +40,10 @@ from pillole.core.workspace import Workspace
 from pillole.dub import step as dub_step
 from pillole.render import step as render_step
 from pillole.segment import step as segment_step
+from pillole.segment.model import Segments
 from pillole.transcribe import step as transcribe_step
+
+log = logging.getLogger(__name__)
 
 DEFAULT_WORK_ROOT = Path("work")
 
@@ -60,6 +77,8 @@ class PipelineError(Exception):
 class RunOutcome:
     executed: list[str]
     stopped_at: str | None = None
+    forecast: Forecast | None = None
+    log: Path | None = None
 
 
 def _run_probe(ctx: StepContext) -> StepResult:
@@ -125,11 +144,15 @@ class Pipeline:
         work_root: Path = DEFAULT_WORK_ROOT,
         output_root: Path = render_step.DEFAULT_OUTPUT_ROOT,
         cli_overrides: dict[str, Any] | None = None,
+        command: str | None = None,
+        progress: Reporter | None = None,
     ) -> None:
         self.settings = settings
         self.work_root = work_root
         self.output_root = output_root
         self.cli_overrides = cli_overrides
+        self.command = command  # as typed, for the run log
+        self.progress = progress  # live progress on the terminal (CLI); None in library use
 
     def stored_overrides(self, webinar_id: str) -> dict[str, Any]:
         """CLI overrides (e.g. --no-blur) saved by the last `run` of this webinar."""
@@ -138,6 +161,29 @@ class Pipeline:
 
     def workspace(self, webinar_id: str) -> Workspace:
         return Workspace(self.work_root, webinar_id)
+
+    def history(self) -> History:
+        """Real rates of the steps already run on this machine (`work/stime.json`)."""
+        return History(self.work_root / estimate.HISTORY_FILE)
+
+    def estimate_video(self, video: Path) -> Forecast:
+        """Forecast for a full run on `video`: reads it with ffprobe only, no API calls."""
+        if not video.is_file():
+            raise PipelineError(f"Video non trovato: {video}")
+        source = probe(video)
+        steps = estimate.enabled_steps(self.settings)
+        return estimate.forecast(self.settings, source.duration, steps, history=self.history())
+
+    def _units(
+        self, ws: Workspace, video: Path, *, pills_known: bool = True,
+        source: SourceInfo | None = None,
+    ) -> Units:  # fmt: skip
+        if source is None:
+            source = SourceInfo.load(ws.source) if ws.source.exists() else probe(video)
+        units = Units(video_seconds=source.duration)
+        if pills_known and ws.segments.exists():
+            units.pill_seconds = sum(s.duration for s in Segments.load(ws.segments).pillole)
+        return units
 
     def run(
         self,
@@ -151,6 +197,7 @@ class Pipeline:
         from_step: str | None = None,
         only_pillola: int | None = None,
         only_lang: str | None = None,
+        listeners: Iterable[RunListener] = (),
     ) -> RunOutcome:
         """Run (or resume) the pipeline.
 
@@ -174,17 +221,62 @@ class Pipeline:
                  "only_lang": only_lang}  # fmt: skip
         ctx = StepContext(ws, self.settings, video=video.resolve(), presenter=presenter,
                           category=category, extra=extra)  # fmt: skip
+        partial_render = only_pillola is not None or only_lang is not None
+        recorder = HistoryRecorder(
+            self.history(), self.settings, lambda: self._units(ws, video),
+            skip=("render",) if partial_render else (),
+        )  # fmt: skip
         runner = Runner(build_steps(), ctx)
         runner.state.video, runner.state.presenter = str(video.resolve()), presenter
         runner.state.category = category
         if self.cli_overrides is not None:
             runner.state.cli_overrides = self.cli_overrides
         names = set(runner.names) if force is True else set(force or ())
+        todo = runner.pending(until=until, force=names, from_step=from_step)
+        if not todo:
+            return RunOutcome(executed=[])
+
+        runlog = RunLog(ws, self.settings, self.command).open()
+        reporter = self.progress
+        runner.listener = Listeners(recorder, runlog, *([reporter] if reporter else []), *listeners)
         try:
-            executed = runner.run(until=until, force=names, from_step=from_step)
+            source = probe(video)
+            runlog.set_video(source)
+            fc = self._forecast(ws, video, todo, source)
+            runlog.set_plan(todo, fc)
+            for line in estimate.table(fc, "Stima"):
+                log.info(line)
+            live: AbstractContextManager[object] = nullcontext()
+            if reporter is not None:
+                reporter.plan(todo, fc)
+                live = reporter.active()
+            with live:
+                executed = runner.run(until=until, force=names, from_step=from_step)
         except StepNotImplemented as exc:
-            return RunOutcome(executed=list(runner.executed), stopped_at=exc.step)
-        return RunOutcome(executed=executed)
+            runlog.finish(OUTCOME_STOPPED, str(exc))
+            return RunOutcome(executed=list(runner.executed), stopped_at=exc.step,
+                              forecast=runlog.forecast, log=runlog.text_path)  # fmt: skip
+        except KeyboardInterrupt:
+            runlog.finish(OUTCOME_INTERRUPTED, "interrotto dall'utente (Ctrl-C)")
+            raise
+        except Exception as exc:
+            log.debug("dettaglio dell'errore", exc_info=True)
+            runlog.finish(OUTCOME_FAILED, str(exc))
+            raise
+        else:
+            runlog.finish(OUTCOME_DONE, outputs=render_step.output_dir(ctx))
+        finally:
+            runlog.close()
+        return RunOutcome(executed=executed, forecast=fc, log=runlog.text_path)
+
+    def _forecast(
+        self, ws: Workspace, video: Path, todo: list[str], source: SourceInfo
+    ) -> Forecast:
+        units = self._units(ws, video, pills_known="segment" not in todo, source=source)
+        return estimate.forecast(
+            self.settings, units.video_seconds, todo,
+            pill_seconds=units.pill_seconds, history=self.history(),
+        )  # fmt: skip
 
     def status(self, webinar_id: str) -> list[StepStatusView]:
         ws = self.workspace(webinar_id)

@@ -83,6 +83,38 @@ class StepDef:
     params: Callable[[StepContext], dict[str, Any]] = _no_params
 
 
+class RunListener:
+    """Hooks called by the Runner around each executed step (run log, progress, history)."""
+
+    def step_started(self, name: str, record: StepRecord) -> None:
+        return None
+
+    def step_finished(self, name: str, record: StepRecord) -> None:
+        return None
+
+    def step_failed(self, name: str, record: StepRecord) -> None:
+        return None
+
+
+class Listeners(RunListener):
+    """Fans the Runner's hooks out to several listeners, in order."""
+
+    def __init__(self, *listeners: RunListener) -> None:
+        self._all = listeners
+
+    def step_started(self, name: str, record: StepRecord) -> None:
+        for listener in self._all:
+            listener.step_started(name, record)
+
+    def step_finished(self, name: str, record: StepRecord) -> None:
+        for listener in self._all:
+            listener.step_finished(name, record)
+
+    def step_failed(self, name: str, record: StepRecord) -> None:
+        for listener in self._all:
+            listener.step_failed(name, record)
+
+
 @dataclass(frozen=True)
 class StepStatusView:
     name: str
@@ -126,9 +158,12 @@ def topo_order(steps: Iterable[StepDef]) -> list[StepDef]:
 
 
 class Runner:
-    def __init__(self, steps: Iterable[StepDef], ctx: StepContext) -> None:
+    def __init__(
+        self, steps: Iterable[StepDef], ctx: StepContext, listener: RunListener | None = None
+    ) -> None:
         self._steps = topo_order(steps)
         self._ctx = ctx
+        self.listener = listener or RunListener()
         self._path = ctx.workspace.state
         self.state = State.load_or_new(self._path, ctx.workspace.webinar_id)
         self.executed: list[str] = []
@@ -206,6 +241,31 @@ class Runner:
             executed.append(step.name)
         return executed
 
+    def pending(
+        self,
+        *,
+        until: str | None = None,
+        force: Iterable[str] = (),
+        from_step: str | None = None,
+    ) -> list[str]:
+        """Steps a `run` with these arguments is expected to execute, in order (for forecasts).
+
+        Steps that are out of date or forced, plus everything downstream of them (whose inputs
+        will change); disabled steps are left out.
+        """
+        forced = set(force) | (self.descendants(from_step) if from_step else set())
+        wanted = self._ancestors_of(until) if until else set(self.names)
+        views = {v.name: v for v in self.statuses()}
+        todo: set[str] = set()
+        for step in self._steps:
+            if step.name not in wanted or not step.enabled(self._ctx):
+                continue
+            rec = views[step.name].record
+            up_to_date = rec.status == "done" and not views[step.name].stale
+            if step.name in forced or not up_to_date or todo.intersection(step.deps):
+                todo.add(step.name)
+        return [s.name for s in self._steps if s.name in todo]
+
     def _ancestors_of(self, name: str) -> set[str]:
         by_name = {s.name: s for s in self._steps}
         if name not in by_name:
@@ -224,6 +284,7 @@ class Runner:
         rec.started_at, rec.finished_at, rec.duration_seconds = utcnow(), None, None
         rec.pid, rec.host = os.getpid(), socket.gethostname()
         self._save()
+        self.listener.step_started(step.name, rec)
         start = time.monotonic()
         try:
             with collect_usage() as used:
@@ -237,6 +298,7 @@ class Runner:
             rec.usage, rec.cost_usd = dict(used), used.get("cost_usd", 0.0)  # spent anyway
             rec.finished_at, rec.duration_seconds = utcnow(), time.monotonic() - start
             self._save()
+            self.listener.step_failed(step.name, rec)
             if isinstance(exc, StepFailed):
                 raise
             raise StepFailed(step.name, str(exc)) from exc
@@ -244,6 +306,7 @@ class Runner:
         rec.cost_usd = used.get("cost_usd", result.cost_usd)
         rec.duration_seconds = time.monotonic() - start
         self._finish(rec, "done", fp)
+        self.listener.step_finished(step.name, rec)
 
     def _finish(self, rec: StepRecord, status: Literal["done", "skipped"], fp: str) -> None:
         rec.status, rec.pid, rec.host = status, None, None

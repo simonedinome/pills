@@ -52,6 +52,13 @@ Details, acceptance criteria and rationale: `tasks/plan.md`.
 
 - [ ] Checkpoint D (project done)
 
+## Phase 7: run log, forecast, progress
+- [x] L1 Prices in config, per-step usage and details, voice Aoede
+- [x] L2 Forecast, `pillole stima`, self-calibration (`work/stime.json`)
+- [x] L3 Run log: text + JSON summary per run
+- [x] L4 Live progress: rich bars on a terminal, a line every 30 s otherwise
+- [x] L5 Docs and verification
+
 ## Deferred
 - [ ] Blur: parallel OCR across cores (≈1 s/frame per core today), then measure on Codespaces 8-core
 - [ ] TTS providers Azure and ElevenLabs (need keys and network access)

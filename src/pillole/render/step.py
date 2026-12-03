@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 
 from pillole.blur.manifest import Manifest
+from pillole.core import progress
 from pillole.core.probe import SourceInfo
 from pillole.core.steps import StepContext, StepFailed, StepResult
 from pillole.dub.timing import Timeline
@@ -57,12 +58,18 @@ def run(ctx: StepContext) -> StepResult:
                 log.info("render: rimuovo la pillola non più presente %s", stale.name)
                 stale.unlink()
 
+    def selected(pillola: int, lang: str) -> bool:
+        return only_pillola in (None, pillola) and only_lang in (None, lang)
+
     rows = []
+    jobs = [(c, lang) for c in cuts for lang in settings.languages if selected(c.pillola, lang)]
+    bar = progress.task(f"render di {len(jobs)} file", sum(c.duration for c, _ in jobs), "s")
+    done = 0.0
     for cut in cuts:
         for lang in settings.languages:
             name = output_name(cut.pillola, cut.segment.title_it, lang)
             path = out / name
-            if (only_pillola in (None, cut.pillola)) and (only_lang in (None, lang)):
+            if selected(cut.pillola, lang):
                 audio, freezes = None, []
                 if lang == "en":
                     pill = timeline.pill(cut.pillola) if timeline else None
@@ -78,7 +85,9 @@ def run(ctx: StepContext) -> StepResult:
                     fps=source.fps, width=source.width, height=source.height,
                     settings=settings.render, has_audio=source.audio_codec is not None,
                     frame_filter=frame_filter, audio=audio, freezes=freezes,
+                    on_progress=bar.follow(done),
                 )  # fmt: skip
+                done += cut.duration
             if not path.exists():
                 continue
             seg = cut.segment
@@ -91,6 +100,7 @@ def run(ctx: StepContext) -> StepResult:
                 source_start=round(cut.start, 3), source_end=round(cut.end, 3),
                 blur_enabled=settings.blur.enabled,
             ))  # fmt: skip
+    bar.close()
     if not ctx.category:
         log.warning("render: categoria mancante, usa --category su `pillole run`")
     if not cuts:

@@ -4,9 +4,11 @@ from pathlib import Path
 import pytest
 
 from pillole.core.config import Settings
-from pillole.core.state import State
+from pillole.core.state import State, StepRecord
 from pillole.core.steps import (
     DagError,
+    Listeners,
+    RunListener,
     Runner,
     StepContext,
     StepDef,
@@ -51,7 +53,7 @@ class Graph:
 
         return StepDef(name, run, deps, sections, inputs)
 
-    def runner(self) -> Runner:
+    def runner(self, listener: RunListener | None = None) -> Runner:
         self.ws.ensure()
         steps = [
             self._step("a", ()),
@@ -59,7 +61,7 @@ class Graph:
             replace(self._step("c", ("a",), ("blur",)), enabled=lambda _: self.c_enabled),
             self._step("d", ("b", "c")),
         ]
-        return Runner(steps, self.ctx)
+        return Runner(steps, self.ctx, listener)
 
 
 def test_first_run_executes_all_then_everything_is_skipped(tmp_path: Path) -> None:
@@ -239,3 +241,43 @@ def test_usage_and_details_are_recorded_even_when_a_step_fails(tmp_path: Path) -
     assert ok.usage == {"llm_calls": 1, "cost_usd": 0.25} and ok.details == {"pills": 3}
     assert ok.cost_usd == 0.25
     assert ko.status == "failed" and ko.cost_usd == 0.5  # money spent before the failure
+
+
+def test_pending_predicts_what_run_executes(tmp_path: Path) -> None:
+    g = Graph(tmp_path)
+    assert g.runner().pending() == ["a", "b", "c", "d"]
+    g.runner().run()
+    assert g.runner().pending() == []
+    assert g.runner().pending(force=["b"]) == ["b", "d"]
+    assert g.runner().pending(from_step="c") == ["c", "d"]
+    assert g.runner().pending(until="b", force=["a"]) == ["a", "b"]
+    g.c_enabled = False
+    assert g.runner().pending(force=["a"]) == ["a", "b", "d"]
+    g.c_enabled = True
+    g.source.write_text("v2")
+    assert g.runner().pending() == g.runner().run()
+
+
+def test_listener_sees_each_executed_step(tmp_path: Path) -> None:
+    class Spy(RunListener):
+        def __init__(self) -> None:
+            self.events: list[tuple[str, str, str]] = []
+
+        def step_started(self, name: str, record: StepRecord) -> None:
+            self.events.append(("start", name, record.status))
+
+        def step_finished(self, name: str, record: StepRecord) -> None:
+            self.events.append(("done", name, record.status))
+
+        def step_failed(self, name: str, record: StepRecord) -> None:
+            self.events.append(("fail", name, record.status))
+
+    g, spy = Graph(tmp_path), Spy()
+    g.fail = {"c"}
+    with pytest.raises(StepFailed):
+        g.runner(Listeners(RunListener(), spy)).run()
+    assert spy.events == [
+        ("start", "a", "running"), ("done", "a", "done"),
+        ("start", "b", "running"), ("done", "b", "done"),
+        ("start", "c", "running"), ("fail", "c", "failed"),
+    ]  # fmt: skip

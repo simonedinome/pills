@@ -12,7 +12,7 @@ sostituendo integralmente la voce italiana (niente lip-sync).
    Controllo deterministico: ogni etichetta del glossario presente nella frase IT deve comparire identica nel testo
    EN; altrimenti la risposta torna all'LLM per correggerla (al massimo 2 volte, come in segment).
 2. **Sintesi:** TTS per frase con il provider configurato (`gemini` implementato; `azure` | `elevenlabs` da
-   fare), voce da config (`gemini.tts_voice`, default `Kore`). Le clip si salvano in `dub/clips/` con nome dato
+   fare), voce da config (`gemini.tts_voice`, default `Aoede`, scelta con `pillole voci`). Le clip si salvano in `dub/clips/` con nome dato
    dall'hash di provider, modello, voce e testo (un rerun non risintetizza nulla), senza silenzio iniziale e
    finale (−45 dB), a 48 kHz mono.
 3. **Timing:** ogni frase EN si allinea all'inizio della frase IT corrispondente.
