@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import os
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -34,6 +35,8 @@ LIBRARY_LOGGERS = ("httpx", "httpx2", "httpcore", "httpcore2", "google_genai", "
 FILE_FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
 CONSOLE_LEVEL_PREFIX = {logging.DEBUG: "debug: ", logging.WARNING: "ATTENZIONE: ",
                         logging.ERROR: "ERRORE: ", logging.CRITICAL: "ERRORE: "}  # fmt: skip
+
+_URL_SECRET = re.compile(r"([?&](?:upload_id|key|api_key|token|access_token)=)[^&\s\"']+")
 
 OUTCOME_RUNNING = "in corso"
 OUTCOME_DONE = "completato"
@@ -65,10 +68,20 @@ class ConsoleFilter(logging.Filter):
 
 
 class FileFilter(logging.Filter):
-    """DEBUG from pillole, INFO and above from everything else (library DEBUG is wire noise)."""
+    """DEBUG from pillole, INFO and above from everything else (library DEBUG is wire noise).
+
+    Upload session ids and any key in a logged URL are masked: the log may be shared.
+    """
 
     def filter(self, record: logging.LogRecord) -> bool:
-        return record.levelno >= logging.INFO or record.name.startswith("pillole")
+        if record.levelno < logging.INFO and not record.name.startswith("pillole"):
+            return False
+        if _is_library(record.name):
+            message = record.getMessage()
+            masked = _URL_SECRET.sub(r"\1***", message)
+            if masked != message:
+                record.msg, record.args = masked, None
+        return True
 
 
 def configure_console(verbose: bool, handler: logging.Handler | None = None) -> None:
@@ -167,7 +180,7 @@ def _step_summary(rec: StepRecord, fc: Forecast | None, name: str) -> dict[str, 
         "cost_usd": round(rec.cost_usd, 4),
         "forecast_seconds": round(est.seconds) if est else None,
         "forecast_cost_usd": round(est.cost_usd, 4) if est else None,
-        "usage": {k: round(v, 2) for k, v in rec.usage.items()},
+        "usage": {k: round(v, 2) for k, v in rec.usage.items() if k != "cost_usd"},
         "details": rec.details,
         "error": rec.error,
     }  # fmt: skip

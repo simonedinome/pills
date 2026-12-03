@@ -117,3 +117,17 @@ def test_runlog_names_never_collide(tmp_path: Path) -> None:
     ours = [h for h in logging.getLogger().handlers
             if str(getattr(h, "baseFilename", "")).startswith(str(tmp_path))]  # fmt: skip
     assert ours == []
+
+
+def test_url_secrets_are_masked_in_the_file(tmp_path: Path) -> None:
+    ws = Workspace(tmp_path, "w1")
+    runlog = RunLog(ws, Settings.load(), None).open()
+    try:
+        logging.getLogger("httpx").info(
+            'HTTP Request: %s %s "%s"', "POST",
+            "https://example.invalid/upload/v1beta/files?upload_id=AbC123-xyz&x=1", "200 OK",
+        )  # fmt: skip
+    finally:
+        runlog.close()
+    text = runlog.text_path.read_text(encoding="utf-8")
+    assert "upload_id=***&x=1" in text and "AbC123" not in text

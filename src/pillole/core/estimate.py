@@ -1,9 +1,10 @@
 """Time and cost forecast per step, calibrated by the runs already done on this machine.
 
 Each step has a work unit (video minutes, pill minutes, output minutes). Time and API usage are
-`fixed + rate × units`; cost is usage × the prices in config (`prezzi:`). Starting rates were
-measured on 4 cores in December 2026 and are rough; every completed step appends its real rates
-to `work/stime.json`, and the forecast uses the median of the last runs of the same kind.
+`fixed + rate × units`; cost is usage × the prices in config (`prezzi:`). Starting figures were
+measured on 4 cores in December 2026 (a 1.8-minute clip and a 26-minute webinar) and are rough.
+Every completed step appends its real time and usage to `work/stime.json`; the forecast then
+scales the default by the median of actual / default over the last runs of the same kind.
 """
 
 from __future__ import annotations
@@ -41,8 +42,8 @@ class Model:
 DEFAULTS: dict[str, Model] = {
     "probe": Model("video", 1, 0),
     "transcribe": Model("video", 5, 2.0, usage_per_unit={"stt_audio_seconds": 60}),
-    "segment": Model("video", 45, 0.6, {"llm_input_tokens": 3000, "llm_output_tokens": 6000},
-                     {"llm_input_tokens": 450, "llm_output_tokens": 150}),
+    "segment": Model("video", 24, 1.4, {"llm_input_tokens": 300, "llm_output_tokens": 1500},
+                     {"llm_input_tokens": 420, "llm_output_tokens": 170}),
     "blur_detect": Model("video", 10, 90, usage_per_unit={"llm_input_tokens": 1500,
                                                           "llm_output_tokens": 600}),
     "dub": Model("pill", 10, 16, usage_per_unit={"llm_input_tokens": 700, "llm_output_tokens": 1500,
@@ -153,31 +154,46 @@ class History:
         return same[-HISTORY_WINDOW:]
 
 
+def _base(model: Model, units: float) -> tuple[float, dict[str, float]]:
+    """Default time and usage for `units` of work, before any calibration."""
+    keys = set(model.fixed_usage) | set(model.usage_per_unit)
+    usage = {k: model.fixed_usage.get(k, 0.0) + model.usage_per_unit.get(k, 0.0) * units
+             for k in keys}  # fmt: skip
+    return model.fixed_seconds + model.seconds_per_unit * units, usage
+
+
+def _factor(pairs: list[tuple[float, float]]) -> float | None:
+    """Median of actual / default over past runs (pairs with a positive default only)."""
+    ratios = [actual / base for actual, base in pairs if base > 0]
+    return statistics.median(ratios) if ratios else None
+
+
 def _estimate_step(name: str, units: float, history: History | None,
                    settings: Settings) -> StepEstimate:  # fmt: skip
+    """Default model scaled by how past runs of the same kind compared with it.
+
+    A correction factor (not a refitted rate) keeps the fixed part meaningful: one short clip
+    shrinks the whole estimate instead of leaving a fixed cost larger than the run itself.
+    """
     model = DEFAULTS[name]
-    seconds_rate, usage_rate = model.seconds_per_unit, dict(model.usage_per_unit)
+    seconds, usage = _base(model, units)
     runs = history.recent(name, history_key(name, settings)) if history else []
     basis = "predefinito"
     if runs:
-        seconds_rate = statistics.median(
-            max(0.0, (e["seconds"] - model.fixed_seconds) / e["units"]) for e in runs
-        )
-        keys = set(usage_rate) | {k for e in runs for k in e["usage"]}
-        usage_rate = {
-            k: statistics.median(
-                max(0.0, (e["usage"].get(k, 0.0) - model.fixed_usage.get(k, 0.0)) / e["units"])
-                for e in runs
-            )
-            for k in keys
-        }
+        past = [(e, *_base(model, e["units"])) for e in runs]
+        factor = _factor([(e["seconds"], base_s) for e, base_s, _ in past])
+        seconds = seconds * factor if factor is not None else seconds
+        for key in {k for e in runs for k in e["usage"]} | set(usage):
+            k_factor = _factor([(e["usage"].get(key, 0.0), base_u.get(key, 0.0))
+                                for e, _, base_u in past])  # fmt: skip
+            if k_factor is not None:
+                usage[key] = usage.get(key, 0.0) * k_factor
+            else:  # usage the default model does not know about: rate per unit
+                usage[key] = statistics.median(e["usage"].get(key, 0.0) / e["units"]
+                                               for e in runs) * units  # fmt: skip
         basis = f"storico ({len(runs)} run)"
-    usage = {k: model.fixed_usage.get(k, 0.0) + usage_rate.get(k, 0.0) * units
-             for k in set(usage_rate) | set(model.fixed_usage)}  # fmt: skip
-    return StepEstimate(
-        name=name, units=units, seconds=model.fixed_seconds + seconds_rate * units,
-        usage=usage, cost_usd=cost_of(name, usage, settings), basis=basis,
-    )  # fmt: skip
+    return StepEstimate(name=name, units=units, seconds=seconds, usage=usage,
+                        cost_usd=cost_of(name, usage, settings), basis=basis)  # fmt: skip
 
 
 def units_for(name: str, settings: Settings, video_minutes: float, pill_minutes: float) -> float:

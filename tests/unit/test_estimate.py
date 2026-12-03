@@ -54,19 +54,20 @@ def test_cost_follows_the_configured_stt_provider() -> None:
     assert estimate.cost_of("transcribe", usage, eleven) == pytest.approx(0.40)
 
 
-def test_history_median_replaces_default_rates(tmp_path: Path) -> None:
+def test_history_scales_the_default_by_the_median_factor(tmp_path: Path) -> None:
     settings = _settings()
     history = History(tmp_path / "stime.json")
     key = history_key("transcribe", settings)
-    for seconds in (25, 45, 1005):  # 2, 4 and 100 s per minute after the fixed 5 s
-        history.add("transcribe", key, 10, seconds, {"stt_audio_seconds": 600, "cost_usd": 1})
+    for seconds in (25, 45, 1005):  # 1×, 1.8× and 40× the default of 5 + 2 × 10 = 25 s
+        usage = {"stt_audio_seconds": 600, "cost_usd": 1, "stt_calls": 2}
+        history.add("transcribe", key, 10, seconds, usage)
     history.add("transcribe", "azure:", 10, 5000, {})  # another provider: ignored
-    step = forecast(settings, 1200, ["transcribe"], history=History(history.path)).step(
-        "transcribe"
-    )
+    fc = forecast(settings, 1200, ["transcribe"], history=History(history.path))
+    step = fc.step("transcribe")
     assert step is not None and step.basis == "storico (3 run)"
-    assert step.seconds == pytest.approx(5 + 4 * 20)  # median rate, not the mean
+    assert step.seconds == pytest.approx((5 + 2 * 20) * 1.8)  # median factor, not the mean
     assert step.usage["stt_audio_seconds"] == pytest.approx(1200)
+    assert step.usage["stt_calls"] == pytest.approx(4)  # not in the default model: per unit
     saved = json.loads(history.path.read_text())
     assert saved["version"] == 1 and "cost_usd" not in saved["entries"][0]["usage"]
 
@@ -132,3 +133,13 @@ def test_enabled_steps_follow_settings() -> None:
         "probe", "transcribe", "segment", "render",
     ]  # fmt: skip
     assert "blur_check" in estimate.enabled_steps(_settings())
+
+
+def test_one_short_run_shrinks_the_fixed_part_too(tmp_path: Path) -> None:
+    settings = _settings()
+    history = History(tmp_path / "stime.json")
+    default = forecast(settings, 108, ["segment"]).step("segment")
+    assert default is not None
+    history.add("segment", history_key("segment", settings), 1.8, default.seconds / 2, {})
+    step = forecast(settings, 108, ["segment"], history=history).step("segment")
+    assert step is not None and step.seconds == pytest.approx(default.seconds / 2)

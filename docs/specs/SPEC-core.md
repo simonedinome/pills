@@ -77,8 +77,8 @@ Nessuno dei due contiene testo della trascrizione o testo letto a schermo: solo 
 Per ogni step: tempo = parte fissa + ritmo × unità; uso delle API = ritmo × unità; costo = uso × `prezzi:` in config
 (USD). Unità: minuti di video (transcribe, segment, blur_detect), minuti di pillole (dub; prima della segmentazione
 il 60% del video), minuti di output = pillole × lingue (render, blur_check). I ritmi di partenza sono misurati su
-4 core; ogni step completato aggiunge il suo ritmo reale a `work/stime.json` e la stima usa la mediana degli ultimi
-10 run con gli stessi provider e modelli. Un run stampa la stima all'avvio e il confronto "stima → reale" alla fine.
+4 core; ogni step completato aggiunge tempo e uso reali a `work/stime.json` e la stima moltiplica quella di partenza
+per la mediana di reale ÷ partenza sugli ultimi 10 run con gli stessi provider e modelli. Un run stampa la stima all'avvio e il confronto "stima → reale" alla fine.
 
 ## Avanzamento
 Su un terminale interattivo: una barra per il run (step k/n, trascorso, rimanente) e una per lo step in corso.
